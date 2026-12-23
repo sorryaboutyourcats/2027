@@ -489,6 +489,47 @@
       flex-wrap: wrap;
       gap: 8px;
     }
+    .mgr-auth {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--ui-border);
+    }
+    .mgr-auth-status {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ui-muted);
+      margin-left: auto;
+    }
+    .mgr-auth-status.ok {
+      color: var(--ui-ink);
+    }
+    .mgr-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
+    .mgr-btn:disabled:hover {
+      border-color: var(--ui-border);
+    }
+    .mgr-input:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+    .mgr-item input[readonly] {
+      cursor: default;
+      opacity: 0.88;
+    }
+    .mgr-del:disabled {
+      opacity: 0.25;
+      cursor: not-allowed;
+    }
+    .mgr-del:disabled:hover {
+      color: var(--ui-muted);
+    }
     #mgr-file { display: none; }
   </style>
 </head>
@@ -523,6 +564,12 @@
         <span class="mgr-title">2027 · Note Manager (<span id="mgr-count">0</span>)</span>
         <button id="mgr-close" class="mgr-btn">Close</button>
       </div>
+      <div id="mgr-auth-bar" class="mgr-auth">
+        <input id="mgr-token-input" class="mgr-input" type="password" autocomplete="off" spellcheck="false" placeholder="Admin token to edit shared wall..." aria-label="Admin token" />
+        <button id="mgr-unlock" class="mgr-btn" type="button">Unlock</button>
+        <button id="mgr-lock" class="mgr-btn" type="button" hidden>Lock</button>
+        <span id="mgr-auth-status" class="mgr-auth-status">Read-only · unlock to edit</span>
+      </div>
       <div class="mgr-toolbar">
         <input id="mgr-quick-add" class="mgr-input" type="text" maxlength="120" placeholder="Quick add a new note + Enter..." />
         <input id="mgr-filter" class="mgr-input" type="text" placeholder="Filter notes..." />
@@ -549,6 +596,21 @@
       const STORAGE_KEY = 'v2027_wall_v16';
       const LEGACY_KEYS = ['v2027_wall_v15', 'v2027_wall_v14', 'quiet2027_v12', 'quiet2027_v11', 'quiet2027_v10', 'quiet2027_v9'];
       const DAY_MS = 86400000;
+      const DEFAULT_API_BASE = 'https://wall-2027.sorryaboutyourcats.workers.dev';
+      const API_BASE = (() => {
+        try {
+          const raw = new URLSearchParams(window.location.search).get('api');
+          if (raw) {
+            const parsed = new URL(raw);
+            if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+              return parsed.origin;
+            }
+          }
+        } catch (e) {}
+        return DEFAULT_API_BASE;
+      })();
+      const ADMIN_SESSION_KEY = 'v2027_admin_token';
+      const WALL_POLL_MS = 30000;
 
       const THEMES = [
         {
@@ -833,6 +895,26 @@
         }
       }
 
+      function safeSessionGet(key) {
+        try {
+          return window.sessionStorage.getItem(key) || '';
+        } catch (e) {
+          return '';
+        }
+      }
+
+      function safeSessionSet(key, val) {
+        try {
+          window.sessionStorage.setItem(key, val);
+        } catch (e) {}
+      }
+
+      function safeSessionRemove(key) {
+        try {
+          window.sessionStorage.removeItem(key);
+        } catch (e) {}
+      }
+
       function loadState() {
         const keys = [STORAGE_KEY, ...LEGACY_KEYS];
         for (let i = 0; i < keys.length; i++) {
@@ -851,22 +933,30 @@
                   fxIdx: Number.isInteger(parsed.fxIdx) ? ((parsed.fxIdx % FX_MODES.length) + FX_MODES.length) % FX_MODES.length : 0,
                   fontIdx: Number.isInteger(parsed.fontIdx) ? ((parsed.fontIdx % FONTS.length) + FONTS.length) % FONTS.length : 0,
                   notes: cleaned,
+                  noteItems: cleaned.map(text => ({ id: null, text })),
                   checkIns
                 };
               }
             }
           } catch (e) {}
         }
+        const defaults = DEFAULT_NOTES.slice();
         return {
           themeIdx: 0,
           fxIdx: 0,
           fontIdx: 0,
-          notes: DEFAULT_NOTES.slice(),
+          notes: defaults,
+          noteItems: defaults.map(text => ({ id: null, text })),
           checkIns: {}
         };
       }
 
       let state = loadState();
+      const localPendingCheckIns = {};
+      let pendingWallRebuild = false;
+      let wallSyncInFlight = false;
+      let adminToken = safeSessionGet(ADMIN_SESSION_KEY);
+      let adminUnlocked = false;
 
       function saveState() {
         try {
@@ -878,6 +968,38 @@
             checkIns: state.checkIns
           }));
         } catch (e) {}
+      }
+
+      function findNoteIdByText(text) {
+        if (!Array.isArray(state.noteItems)) return null;
+        const found = state.noteItems.find(item => item && item.text === text);
+        return found && Number.isSafeInteger(found.id) && found.id > 0 ? found.id : null;
+      }
+
+      async function apiRequest(path, options) {
+        const opts = options || {};
+        const headers = Object.assign({}, opts.headers || {});
+        if (opts.body !== undefined && !headers['Content-Type']) {
+          headers['Content-Type'] = 'application/json';
+        }
+        if (opts.auth && adminToken) {
+          headers['Authorization'] = `Bearer ${adminToken}`;
+        }
+        try {
+          const res = await fetch(`${API_BASE}${path}`, {
+            method: opts.method || 'GET',
+            headers,
+            body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+            cache: 'no-store'
+          });
+          let data = null;
+          try {
+            data = await res.json();
+          } catch (e) {}
+          return { ok: res.ok, status: res.status, data };
+        } catch (e) {
+          return { ok: false, status: 0, data: null };
+        }
       }
 
       /* =======================================================================
@@ -1176,6 +1298,10 @@
       const mgrImport = document.getElementById('mgr-import');
       const mgrFile = document.getElementById('mgr-file');
       const mgrReset = document.getElementById('mgr-reset');
+      const mgrTokenInput = document.getElementById('mgr-token-input');
+      const mgrUnlock = document.getElementById('mgr-unlock');
+      const mgrLock = document.getElementById('mgr-lock');
+      const mgrAuthStatus = document.getElementById('mgr-auth-status');
 
       let whisperTimer = null;
       function showWhisper(msg) {
@@ -1565,7 +1691,7 @@
           leaveTimer = setTimeout(() => {
             if (activeMode === 'hover' && !isOverlayOpen()) {
               clearFocus();
-              scheduleRandomNext(650);
+              if (!flushPendingWallRebuild()) scheduleRandomNext(650);
             }
           }, 450);
         }
@@ -1625,8 +1751,13 @@
           }
           const rawText = noteEl.dataset.rawText;
           if (rawText) {
-            state.checkIns[rawText] = Date.now();
+            const now = Date.now();
+            state.checkIns[rawText] = now;
+            localPendingCheckIns[rawText] = now;
             saveState();
+            const noteId = findNoteIdByText(rawText);
+            const payload = noteId ? { id: noteId, text: rawText } : { text: rawText };
+            apiRequest('/api/checkins', { method: 'POST', body: payload }).catch(() => {});
           }
           focusNote(noteEl, 'click');
           triggerClickVisual(noteEl);
@@ -1637,7 +1768,7 @@
       document.addEventListener('mouseleave', () => {
         if (activeMode === 'hover' && !isOverlayOpen()) {
           clearFocus();
-          scheduleRandomNext(650);
+          if (!flushPendingWallRebuild()) scheduleRandomNext(650);
         }
       });
 
@@ -2014,7 +2145,9 @@
           for (let i = 0; i < partState.rightNotes.length; i++) {
             partState.rightNotes[i].classList.remove('part-split');
           }
-          if (!skipResume && !activeNote) scheduleRandomNext(900);
+          if (!skipResume && !activeNote) {
+            if (!flushPendingWallRebuild()) scheduleRandomNext(900);
+          }
         }, 540);
       }
 
@@ -2048,6 +2181,12 @@
             if (!raw) { closeComposer(false); return; }
             const { text, censored } = censorText(raw);
             if (!text) { closeComposer(false); return; }
+
+            // Start shared-wall write immediately in parallel with the 920ms stamp animation
+            const notePromise = apiRequest('/api/notes', {
+              method: 'POST',
+              body: { text }
+            });
 
             // Begin choreographed "adding it to the wall" lock-in animation (~920ms)
             composing = false;
@@ -2105,8 +2244,14 @@
             });
 
             setTimeout(() => {
-              state.notes.unshift(text);
-              state.checkIns[text] = Date.now();
+              const now = Date.now();
+              const alreadyExists = state.notes.includes(text);
+              if (!alreadyExists) {
+                state.notes.unshift(text);
+                state.noteItems.unshift({ id: null, text });
+              }
+              state.checkIns[text] = now;
+              localPendingCheckIns[text] = now;
               saveState();
 
               // Gracefully insert the new note right into the parted center row
@@ -2185,22 +2330,235 @@
                 triggerClickVisual(addedNoteEl);
               }
               if (censored) showWhisper('censored & added');
+
+              notePromise.then(res => {
+                if (res && (res.status === 200 || res.status === 201) && res.data && res.data.note) {
+                  const serverNote = res.data.note;
+                  const existingItem = state.noteItems.find(item => item.text === text || item.text === serverNote.text);
+                  if (existingItem) {
+                    existingItem.id = serverNote.id;
+                    existingItem.text = serverNote.text;
+                  } else {
+                    state.noteItems.unshift({ id: serverNote.id, text: serverNote.text });
+                  }
+                  if (!state.notes.includes(serverNote.text)) {
+                    const idx = state.notes.indexOf(text);
+                    if (idx !== -1) state.notes[idx] = serverNote.text;
+                    else state.notes.unshift(serverNote.text);
+                  }
+                  if (serverNote.lastCheckedInAt) {
+                    state.checkIns[serverNote.text] = serverNote.lastCheckedInAt;
+                    localPendingCheckIns[serverNote.text] = Date.now();
+                  }
+                  saveState();
+                  if (res.data.censored && !censored) showWhisper('censored & added');
+                } else if (res && res.status === 429) {
+                  showWhisper('rate limited · saved locally');
+                } else if (res && res.status === 409) {
+                  showWhisper('wall full · saved locally');
+                } else {
+                  showWhisper('offline · saved locally');
+                }
+              }).catch(() => {
+                showWhisper('offline · saved locally');
+              });
             }, 920);
           }
         });
       }
 
       /* =======================================================================
-         13. HIDDEN NOTE MANAGER (Shift + E ONLY)
+         13. SHARED WALL SYNC & HIDDEN NOTE MANAGER (Shift + E ONLY)
          ======================================================================= */
+      function getNoteListSignature(notes) {
+        return JSON.stringify(notes || []);
+      }
+
+      function flushPendingWallRebuild() {
+        if (!pendingWallRebuild) return false;
+        if (isOverlayOpen() || activeMode === 'hover' || Math.abs(scrollVel) >= 5) return false;
+        pendingWallRebuild = false;
+        buildWall();
+        return true;
+      }
+
+      function applyServerWall(data, opts) {
+        if (!data || !Array.isArray(data.notes) || !data.notes.length) return false;
+        const options = opts || {};
+        const now = Date.now();
+        const prevSig = getNoteListSignature(state.notes);
+
+        const nextItems = [];
+        const nextNotes = [];
+        const nextCheckIns = {};
+
+        for (let i = 0; i < data.notes.length; i++) {
+          const entry = data.notes[i];
+          if (!entry || typeof entry.text !== 'string') continue;
+          const text = entry.text;
+          nextItems.push({
+            id: Number.isSafeInteger(entry.id) && entry.id > 0 ? entry.id : null,
+            text
+          });
+          nextNotes.push(text);
+          if (entry.lastCheckedInAt && Number.isFinite(entry.lastCheckedInAt)) {
+            nextCheckIns[text] = entry.lastCheckedInAt;
+          }
+        }
+        if (!nextNotes.length) return false;
+
+        // Preserve very recent optimistic local check-ins (within 15s) so polling doesn't flicker them off
+        for (const text of Object.keys(localPendingCheckIns)) {
+          const ts = localPendingCheckIns[text];
+          if (now - ts < 15000) {
+            if (!nextCheckIns[text] || ts > nextCheckIns[text]) {
+              nextCheckIns[text] = ts;
+            }
+          } else {
+            delete localPendingCheckIns[text];
+          }
+        }
+
+        state.noteItems = nextItems;
+        state.notes = nextNotes;
+        state.checkIns = nextCheckIns;
+        saveState();
+
+        const nextSig = getNoteListSignature(state.notes);
+        const changed = prevSig !== nextSig;
+
+        if (options.forceRebuild) {
+          pendingWallRebuild = false;
+          buildWall();
+        } else if (changed) {
+          if (!isOverlayOpen() && activeMode !== 'hover' && Math.abs(scrollVel) < 5) {
+            pendingWallRebuild = false;
+            buildWall();
+          } else {
+            pendingWallRebuild = true;
+          }
+        } else {
+          applyCheckInColors();
+        }
+
+        const isMgrOpen = managerBackdrop && managerBackdrop.classList.contains('open');
+        const activeInsideMgrList = mgrList && document.activeElement && mgrList.contains(document.activeElement);
+        if (isMgrOpen && (options.forceRenderManager || !activeInsideMgrList)) {
+          renderManagerList();
+        }
+        return true;
+      }
+
+      async function syncWallFromServer(opts) {
+        if (wallSyncInFlight) return false;
+        wallSyncInFlight = true;
+        try {
+          const res = await apiRequest('/api/wall');
+          if (res.ok && res.data && Array.isArray(res.data.notes)) {
+            return applyServerWall(res.data, opts);
+          }
+          return false;
+        } finally {
+          wallSyncInFlight = false;
+        }
+      }
+
+      function setAuthStatus(message, isOk) {
+        if (!mgrAuthStatus) return;
+        mgrAuthStatus.textContent = message;
+        mgrAuthStatus.classList.toggle('ok', Boolean(isOk));
+      }
+
+      function updateManagerAuthUI() {
+        const unlocked = Boolean(adminUnlocked && adminToken);
+        if (mgrTokenInput) {
+          mgrTokenInput.hidden = unlocked;
+          mgrTokenInput.disabled = unlocked;
+        }
+        if (mgrUnlock) mgrUnlock.hidden = unlocked;
+        if (mgrLock) mgrLock.hidden = !unlocked;
+        if (mgrQuickAdd) {
+          mgrQuickAdd.disabled = !unlocked;
+          mgrQuickAdd.placeholder = unlocked
+            ? 'Quick add a new note + Enter...'
+            : 'Unlock admin token to add notes...';
+        }
+        if (mgrImport) mgrImport.disabled = !unlocked;
+        if (mgrReset) mgrReset.disabled = !unlocked;
+        if (unlocked) {
+          setAuthStatus('Admin unlocked', true);
+        } else if (mgrAuthStatus && mgrAuthStatus.textContent === 'Admin unlocked') {
+          setAuthStatus('Read-only · unlock to edit', false);
+        }
+      }
+
+      function lockAdmin(statusMsg) {
+        adminToken = '';
+        adminUnlocked = false;
+        safeSessionRemove(ADMIN_SESSION_KEY);
+        if (mgrTokenInput) mgrTokenInput.value = '';
+        updateManagerAuthUI();
+        setAuthStatus(statusMsg || 'Read-only · unlock to edit', false);
+        renderManagerList();
+      }
+
+      async function verifyAdminToken(candidate, silent) {
+        const token = String(candidate || '').trim();
+        if (!token) {
+          if (!silent) setAuthStatus('Enter admin token', false);
+          return false;
+        }
+        if (!silent) setAuthStatus('Checking...', false);
+        const res = await apiRequest('/api/admin/verify', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          adminToken = token;
+          adminUnlocked = true;
+          safeSessionSet(ADMIN_SESSION_KEY, token);
+          if (mgrTokenInput) mgrTokenInput.value = '';
+          updateManagerAuthUI();
+          renderManagerList();
+          return true;
+        }
+        if (res.status === 401) {
+          adminUnlocked = false;
+          if (silent) {
+            adminToken = '';
+            safeSessionRemove(ADMIN_SESSION_KEY);
+          }
+          updateManagerAuthUI();
+          setAuthStatus(silent ? 'Read-only · unlock to edit' : 'Invalid token', false);
+          renderManagerList();
+          return false;
+        }
+        adminUnlocked = false;
+        updateManagerAuthUI();
+        setAuthStatus(silent ? 'Offline · read-only' : 'Unable to verify token', false);
+        return false;
+      }
+
+      function handleAdminMutationError(res, fallbackMsg) {
+        if (res && res.status === 401) {
+          lockAdmin('Session expired · unlock again');
+          showWhisper('admin locked');
+          return;
+        }
+        const msg = (res && res.data && res.data.error) || fallbackMsg || 'Sync failed';
+        showWhisper(msg.toLowerCase());
+      }
+
       function renderManagerList() {
         if (!mgrList || !mgrCount) return;
+        const unlocked = Boolean(adminUnlocked && adminToken);
         const q = (mgrFilter ? mgrFilter.value : '').trim().toLowerCase();
         mgrCount.textContent = String(state.notes.length);
         mgrList.innerHTML = '';
 
         for (let i = 0; i < state.notes.length; i++) {
           const noteText = state.notes[i];
+          const noteItem = state.noteItems[i] || { id: null, text: noteText };
           if (q && !noteText.toLowerCase().includes(q)) continue;
 
           const item = document.createElement('div');
@@ -2210,28 +2568,72 @@
           inp.type = 'text';
           inp.maxLength = 120;
           inp.value = noteText;
-          inp.addEventListener('change', () => {
-            const { text } = censorText(inp.value);
-            if (text) {
-              state.notes[i] = text;
-              inp.value = text;
+          inp.readOnly = !unlocked;
+          inp.addEventListener('change', async () => {
+            if (!adminUnlocked || !adminToken) {
+              inp.value = noteText;
+              return;
+            }
+            const { text, censored } = censorText(inp.value);
+            if (!text) {
+              inp.value = state.notes[i];
+              return;
+            }
+            if (!noteItem.id) {
+              inp.value = state.notes[i];
+              showWhisper('syncing wall · try again');
+              syncWallFromServer({ forceRenderManager: true });
+              return;
+            }
+            const res = await apiRequest(`/api/admin/notes/${noteItem.id}`, {
+              method: 'PATCH',
+              auth: true,
+              body: { text }
+            });
+            if (res.ok && res.data && res.data.note) {
+              const updated = res.data.note;
+              const prevText = state.notes[i];
+              state.notes[i] = updated.text;
+              state.noteItems[i] = { id: updated.id, text: updated.text };
+              if (updated.lastCheckedInAt) {
+                state.checkIns[updated.text] = updated.lastCheckedInAt;
+              } else if (prevText !== updated.text) {
+                delete state.checkIns[prevText];
+              }
+              inp.value = updated.text;
               saveState();
               buildWall();
+              if (censored || res.data.censored) showWhisper('censored & saved');
             } else {
               inp.value = state.notes[i];
+              handleAdminMutationError(res, 'update failed');
             }
           });
 
           const del = document.createElement('button');
           del.className = 'mgr-del';
           del.textContent = '×';
-          del.title = 'Delete note';
-          del.addEventListener('click', () => {
-            state.notes.splice(i, 1);
-            if (!state.notes.length) state.notes = DEFAULT_NOTES.slice();
-            saveState();
-            renderManagerList();
-            buildWall();
+          del.title = unlocked ? 'Delete note' : 'Unlock admin token to delete';
+          del.disabled = !unlocked;
+          del.addEventListener('click', async () => {
+            if (!adminUnlocked || !adminToken) return;
+            if (!noteItem.id) {
+              showWhisper('syncing wall · try again');
+              syncWallFromServer({ forceRenderManager: true });
+              return;
+            }
+            del.disabled = true;
+            const res = await apiRequest(`/api/admin/notes/${noteItem.id}`, {
+              method: 'DELETE',
+              auth: true
+            });
+            if (res.ok && res.data && Array.isArray(res.data.notes)) {
+              applyServerWall(res.data, { forceRebuild: true, forceRenderManager: true });
+              if (res.data.reseeded) showWhisper('defaults restored');
+            } else {
+              del.disabled = false;
+              handleAdminMutationError(res, 'delete failed');
+            }
           });
 
           item.appendChild(inp);
@@ -2244,14 +2646,38 @@
         if (!managerBackdrop) return;
         closeComposer(true);
         clearFocus();
+        updateManagerAuthUI();
         renderManagerList();
         managerBackdrop.classList.add('open');
+        syncWallFromServer();
+        if (adminToken && !adminUnlocked) {
+          verifyAdminToken(adminToken, true);
+        }
       }
 
       function closeManager() {
         if (!managerBackdrop || !managerBackdrop.classList.contains('open')) return;
         managerBackdrop.classList.remove('open');
-        scheduleRandomNext(800);
+        if (!flushPendingWallRebuild()) scheduleRandomNext(800);
+      }
+
+      if (mgrUnlock) {
+        mgrUnlock.addEventListener('click', () => {
+          verifyAdminToken(mgrTokenInput ? mgrTokenInput.value : '', false);
+        });
+      }
+      if (mgrTokenInput) {
+        mgrTokenInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            verifyAdminToken(mgrTokenInput.value, false);
+          }
+        });
+      }
+      if (mgrLock) {
+        mgrLock.addEventListener('click', () => {
+          lockAdmin('Read-only · unlock to edit');
+        });
       }
 
       if (mgrClose) mgrClose.addEventListener('click', closeManager);
@@ -2263,17 +2689,24 @@
       if (mgrFilter) mgrFilter.addEventListener('input', renderManagerList);
 
       if (mgrQuickAdd) {
-        mgrQuickAdd.addEventListener('keydown', e => {
+        mgrQuickAdd.addEventListener('keydown', async e => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            const { text } = censorText(mgrQuickAdd.value);
+            if (!adminUnlocked || !adminToken) return;
+            const { text, censored } = censorText(mgrQuickAdd.value);
             if (!text) return;
-            state.notes.unshift(text);
-            state.checkIns[text] = Date.now();
-            mgrQuickAdd.value = '';
-            saveState();
-            renderManagerList();
-            buildWall();
+            const res = await apiRequest('/api/admin/notes', {
+              method: 'POST',
+              auth: true,
+              body: { text }
+            });
+            if (res.ok && res.data && res.data.note) {
+              mgrQuickAdd.value = '';
+              await syncWallFromServer({ forceRebuild: true, forceRenderManager: true });
+              if (censored || res.data.censored) showWhisper('censored & added');
+            } else {
+              handleAdminMutationError(res, 'add failed');
+            }
           }
         });
       }
@@ -2293,12 +2726,18 @@
       }
 
       if (mgrImport && mgrFile) {
-        mgrImport.addEventListener('click', () => mgrFile.click());
+        mgrImport.addEventListener('click', () => {
+          if (!adminUnlocked || !adminToken) return;
+          mgrFile.click();
+        });
         mgrFile.addEventListener('change', () => {
           const file = mgrFile.files && mgrFile.files[0];
-          if (!file) return;
+          if (!file || !adminUnlocked || !adminToken) {
+            mgrFile.value = '';
+            return;
+          }
           const reader = new FileReader();
-          reader.onload = () => {
+          reader.onload = async () => {
             try {
               const parsed = JSON.parse(String(reader.result || ''));
               const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.notes) ? parsed.notes : null);
@@ -2307,13 +2746,22 @@
                   .map(n => censorText(typeof n === 'string' ? n : (n && n.text) || '').text)
                   .filter(Boolean);
                 if (cleaned.length) {
-                  state.notes = cleaned;
-                  saveState();
-                  renderManagerList();
-                  buildWall();
+                  const res = await apiRequest('/api/admin/notes', {
+                    method: 'PUT',
+                    auth: true,
+                    body: { notes: cleaned }
+                  });
+                  if (res.ok && res.data && Array.isArray(res.data.notes)) {
+                    applyServerWall(res.data, { forceRebuild: true, forceRenderManager: true });
+                    showWhisper('imported to wall');
+                  } else {
+                    handleAdminMutationError(res, 'import failed');
+                  }
                 }
               }
-            } catch (e) {}
+            } catch (e) {
+              showWhisper('invalid json file');
+            }
             mgrFile.value = '';
           };
           reader.readAsText(file);
@@ -2321,12 +2769,18 @@
       }
 
       if (mgrReset) {
-        mgrReset.addEventListener('click', () => {
-          state.notes = DEFAULT_NOTES.slice();
-          state.checkIns = {};
-          saveState();
-          renderManagerList();
-          buildWall();
+        mgrReset.addEventListener('click', async () => {
+          if (!adminUnlocked || !adminToken) return;
+          const res = await apiRequest('/api/admin/reset', {
+            method: 'POST',
+            auth: true
+          });
+          if (res.ok && res.data && Array.isArray(res.data.notes)) {
+            applyServerWall(res.data, { forceRebuild: true, forceRenderManager: true });
+            showWhisper('defaults restored');
+          } else {
+            handleAdminMutationError(res, 'reset failed');
+          }
         });
       }
 
@@ -2358,12 +2812,25 @@
         }, 180);
       });
 
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+          syncWallFromServer();
+        }
+      });
+
       function init() {
         applyTheme();
         applyFxIcon();
         applyFontClass();
+        updateManagerAuthUI();
         buildWall();
+        syncWallFromServer();
         setInterval(applyCheckInColors, 60000);
+        setInterval(() => {
+          if (!document.hidden && !isOverlayOpen()) {
+            syncWallFromServer();
+          }
+        }, WALL_POLL_MS);
         requestAnimationFrame(frame);
       }
 
