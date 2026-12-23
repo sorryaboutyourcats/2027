@@ -1,0 +1,2378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>2027</title>
+  <style>
+    /* =========================================================================
+       1. BASE RESET & THEME TOKENS
+       ========================================================================= */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    :root {
+      --bg: #0A0A0A;
+      --ink-focus: #E8FF2A;
+      --ink-dim: #2B2E12;
+      --glow: rgba(232, 255, 42, 0.52);
+      --ui-bg: rgba(18, 18, 18, 0.62);
+      --ui-border: rgba(232, 255, 42, 0.24);
+      --ui-ink: #E8FF2A;
+      --ui-muted: rgba(232, 255, 42, 0.52);
+      --panel-bg: rgba(12, 12, 12, 0.95);
+
+      --font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-size: clamp(1.85rem, 4.4vw, 3.35rem);
+      --font-weight: 700;
+      --line-height: 1.06;
+      --letter-spacing: -0.025em;
+      --note-gap: 0.48em;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ink-dim);
+      font-family: var(--font-family);
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      transition: background-color 0.35s ease;
+    }
+
+    /* Font mode modifiers */
+    body.font-sans {
+      --font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-weight: 700;
+      --letter-spacing: -0.025em;
+    }
+    body.font-comic {
+      --font-family: "Comic Sans MS", "Chalkboard SE", "Comic Neue", cursive;
+      --font-weight: 700;
+      --letter-spacing: -0.01em;
+    }
+    body.font-serif {
+      --font-family: Georgia, "Times New Roman", Times, serif;
+      --font-weight: 400;
+      --letter-spacing: -0.015em;
+    }
+    body.font-mono {
+      --font-family: "JetBrains Mono", "SF Mono", "Fira Code", Consolas, monospace;
+      --font-weight: 600;
+      --letter-spacing: -0.03em;
+    }
+    body.font-poster {
+      --font-family: Impact, "Arial Narrow", Haettenschweiler, "Franklin Gothic Condensed", sans-serif;
+      --font-weight: 400;
+      --letter-spacing: 0.015em;
+      text-transform: uppercase;
+    }
+    body.font-wingdings {
+      --font-family: "Apple Symbols", "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif;
+      --font-weight: 400;
+      --letter-spacing: 0.04em;
+      font-variant-emoji: text;
+    }
+    body.font-emoji {
+      --font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+      --font-weight: 400;
+      --letter-spacing: 0.02em;
+    }
+
+    /* =========================================================================
+       2. INFINITE OVERFLOWING VIEWPORT & TYPOGRAPHIC WALL
+       ========================================================================= */
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      z-index: 1;
+    }
+
+    #track {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      will-change: transform;
+    }
+
+    .wall-block {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: baseline;
+      white-space: nowrap;
+      gap: var(--note-gap);
+      font-size: var(--font-size);
+      font-weight: var(--font-weight);
+      line-height: var(--line-height);
+      letter-spacing: var(--letter-spacing);
+      will-change: transform;
+      padding: 0.02em 0;
+    }
+
+    .row.parting-row {
+      transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .note {
+      display: inline-flex;
+      flex-wrap: nowrap;
+      white-space: nowrap;
+      color: var(--ink-dim);
+      cursor: pointer;
+      transition: color 0.32s ease, opacity 0.32s ease, filter 0.32s ease, text-shadow 0.75s ease;
+      hyphens: none;
+      -webkit-hyphens: none;
+    }
+
+    .note.part-split {
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), color 0.32s ease, opacity 0.32s ease;
+    }
+
+    .note.focused {
+      color: var(--ink-focus);
+      transition: color 0.16s ease, opacity 0.18s ease, filter 0.18s ease, text-shadow 0.75s ease;
+    }
+
+    /* Emoji cipher dim / focus treatment */
+    body.font-emoji .note {
+      opacity: 0.24;
+      filter: saturate(0.25) brightness(0.75);
+    }
+    body.font-emoji .note.focused {
+      opacity: 1 !important;
+      filter: saturate(1.12) brightness(1.06) !important;
+    }
+
+    /* Soft click glow bloom */
+    .note.click-halo {
+      text-shadow: 0 0 24px var(--glow), 0 0 8px var(--glow);
+      transition: text-shadow 0.14s ease-out, color 0.16s ease;
+    }
+
+    /* Individual words for GPU-accelerated scroll & click ripple effects */
+    .w {
+      display: inline-block;
+      white-space: pre;
+      will-change: transform;
+      transform-origin: center center;
+    }
+
+    .w.click-ripple {
+      animation: wordRipple 0.56s cubic-bezier(0.22, 1, 0.36, 1) var(--ripple-delay, 0ms) both;
+    }
+
+    @keyframes wordRipple {
+      0%   { transform: translate3d(0, 0, 0) scale(1); }
+      38%  { transform: translate3d(0, -2.5px, 0) scale(1.045); }
+      100% { transform: translate3d(0, 0, 0) scale(1); }
+    }
+
+    /* =========================================================================
+       3. TOP-RIGHT ICON-ONLY CONTROLS & EPHEMERAL WHISPER
+       ========================================================================= */
+    #controls {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      border: 1px solid var(--ui-border);
+      background: var(--ui-bg);
+      color: var(--ui-ink);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background-color 0.3s ease, color 0.3s ease;
+    }
+    .icon-btn:hover { border-color: var(--ui-ink); }
+    .icon-btn:active { transform: scale(0.9); }
+    .icon-btn.pop { animation: btnPop 0.26s cubic-bezier(0.22, 1, 0.36, 1); }
+
+    @keyframes btnPop {
+      0%   { transform: scale(1); }
+      45%  { transform: scale(0.86); }
+      100% { transform: scale(1); }
+    }
+
+    .icon-btn svg {
+      width: 20px;
+      height: 20px;
+      display: block;
+      pointer-events: none;
+    }
+
+    #whisper {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      z-index: 35;
+      font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--ui-muted);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 0.28s ease, transform 0.28s ease;
+    }
+    #whisper.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* =========================================================================
+       4. BARE '+' BUTTON & IN-WALL PARTING INLINE COMPOSER
+       ========================================================================= */
+    #btn-add {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      z-index: 60;
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      border: 1px solid var(--ui-border);
+      background: var(--ui-bg);
+      color: var(--ui-ink);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      font-size: 24px;
+      font-weight: 400;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+    }
+    #btn-add:hover { border-color: var(--ui-ink); }
+    #btn-add:active { transform: scale(0.9); }
+    #btn-add.composing { transform: rotate(45deg); }
+    #btn-add.composing:active { transform: rotate(45deg) scale(0.9); }
+
+    #inline-composer {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 50;
+      width: 110px;
+      max-width: 86vw;
+      background: transparent;
+      border: none;
+      outline: none;
+      text-align: center;
+      color: var(--ink-focus);
+      caret-color: var(--ink-focus);
+      font-family: var(--font-family);
+      font-size: var(--font-size);
+      font-weight: var(--font-weight);
+      line-height: var(--line-height);
+      letter-spacing: var(--letter-spacing);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.26s ease;
+    }
+    #inline-composer.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #inline-mirror {
+      position: fixed;
+      top: -9999px;
+      left: -9999px;
+      visibility: hidden;
+      white-space: pre;
+      font-family: var(--font-family);
+      font-size: var(--font-size);
+      font-weight: var(--font-weight);
+      line-height: var(--line-height);
+      letter-spacing: var(--letter-spacing);
+    }
+
+    /* "Adding it to the wall" Lock-In Stamp Preview */
+    #stamp-preview {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 52;
+      white-space: nowrap;
+      pointer-events: none;
+      font-family: var(--font-family);
+      font-size: var(--font-size);
+      font-weight: var(--font-weight);
+      line-height: var(--line-height);
+      letter-spacing: var(--letter-spacing);
+      opacity: 0;
+      transition: opacity 0.22s ease, text-shadow 0.65s ease;
+    }
+    #stamp-preview.active {
+      opacity: 1;
+      text-shadow: 0 0 28px var(--glow), 0 0 10px var(--glow);
+    }
+    .stamp-word {
+      display: inline-block;
+      white-space: pre;
+      animation: stampSettle 0.54s cubic-bezier(0.22, 1, 0.36, 1) var(--stamp-delay, 0ms) both;
+    }
+    @keyframes stampSettle {
+      0%   { transform: translate3d(0, 0, 0) scale(1); }
+      35%  { transform: translate3d(0, -5px, 0) scale(1.07); }
+      100% { transform: translate3d(0, 0, 0) scale(1); }
+    }
+
+    /* =========================================================================
+       5. HIDDEN NOTE MANAGER OVERLAY (Shift + E ONLY)
+       ========================================================================= */
+    #manager-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    #manager-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #manager-panel {
+      width: min(720px, 100%);
+      max-height: 84vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--panel-bg);
+      border: 1px solid var(--ui-border);
+      border-radius: 14px;
+      color: var(--ui-ink);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+
+    .mgr-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--ui-border);
+    }
+    .mgr-title {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+    .mgr-btn {
+      background: transparent;
+      border: 1px solid var(--ui-border);
+      color: var(--ui-ink);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .mgr-btn:hover { border-color: var(--ui-ink); }
+
+    .mgr-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--ui-border);
+    }
+    .mgr-input {
+      flex: 1 1 180px;
+      background: transparent;
+      border: 1px solid var(--ui-border);
+      border-radius: 8px;
+      padding: 8px 11px;
+      color: var(--ui-ink);
+      font-size: 13px;
+      outline: none;
+    }
+    .mgr-input:focus { border-color: var(--ui-ink); }
+    .mgr-input::placeholder { color: var(--ui-muted); }
+
+    #mgr-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .mgr-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+    }
+    .mgr-item:hover { border-color: var(--ui-border); }
+    .mgr-item input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--ui-ink);
+      font-size: 14px;
+      padding: 4px 2px;
+    }
+    .mgr-del {
+      background: transparent;
+      border: none;
+      color: var(--ui-muted);
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    .mgr-del:hover { color: var(--ui-ink); }
+
+    .mgr-foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px 18px;
+      border-top: 1px solid var(--ui-border);
+    }
+    .mgr-foot-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    #mgr-file { display: none; }
+  </style>
+</head>
+<body class="font-sans">
+  <!-- Infinite Typographic Viewport -->
+  <div id="viewport" aria-label="2027 resolutions wall">
+    <div id="track"></div>
+  </div>
+
+  <!-- Top-Right Icon-Only Controls (Theme, Scroll Effect, Font) -->
+  <div id="controls">
+    <button id="btn-theme" class="icon-btn" aria-label="Switch theme" title="Theme"></button>
+    <button id="btn-fx" class="icon-btn" aria-label="Switch scroll effect" title="Scroll effect"></button>
+    <button id="btn-font" class="icon-btn" aria-label="Switch font" title="Font"></button>
+  </div>
+
+  <!-- Subtle Ephemeral Whisper (Theme / Effect / Censor only; never font) -->
+  <div id="whisper" aria-live="polite"></div>
+
+  <!-- Bare '+' Button (Click/Tap ONLY opens in-wall parting composer; morphs to '×') -->
+  <button id="btn-add" aria-label="Add note" title="Add note">+</button>
+
+  <!-- In-Wall Parting Inline Composer (Transparent, Borderless, No Placeholder) -->
+  <input id="inline-composer" type="text" maxlength="120" autocomplete="off" spellcheck="false" aria-label="Type a new 2027 note" />
+  <span id="inline-mirror" aria-hidden="true"></span>
+  <div id="stamp-preview" aria-hidden="true"></div>
+
+  <!-- Hidden Note Manager (Shift + E ONLY) -->
+  <div id="manager-backdrop" role="dialog" aria-modal="true" aria-label="Note manager">
+    <div id="manager-panel">
+      <div class="mgr-head">
+        <span class="mgr-title">2027 · Note Manager (<span id="mgr-count">0</span>)</span>
+        <button id="mgr-close" class="mgr-btn">Close</button>
+      </div>
+      <div class="mgr-toolbar">
+        <input id="mgr-quick-add" class="mgr-input" type="text" maxlength="120" placeholder="Quick add a new note + Enter..." />
+        <input id="mgr-filter" class="mgr-input" type="text" placeholder="Filter notes..." />
+      </div>
+      <div id="mgr-list"></div>
+      <div class="mgr-foot">
+        <div class="mgr-foot-group">
+          <button id="mgr-export" class="mgr-btn">Export JSON</button>
+          <button id="mgr-import" class="mgr-btn">Import JSON</button>
+          <input id="mgr-file" type="file" accept="application/json,.json" />
+        </div>
+        <button id="mgr-reset" class="mgr-btn">Reset Defaults</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =======================================================================
+         1. PALETTES, SCROLL EFFECTS, FONTS & SEEDED 2027 NOTES
+         ======================================================================= */
+      const STORAGE_KEY = 'v2027_wall_v16';
+      const LEGACY_KEYS = ['v2027_wall_v15', 'v2027_wall_v14', 'quiet2027_v12', 'quiet2027_v11', 'quiet2027_v10', 'quiet2027_v9'];
+      const DAY_MS = 86400000;
+
+      const THEMES = [
+        {
+          id: 'void-acid',
+          name: 'Void Acid',
+          bg: '#0A0A0A',
+          inkFocus: '#E8FF2A',
+          inkDim: '#2B2E12',
+          checkedDim: '#4B5E1E',
+          checkedFocus: '#B8FF57',
+          glow: 'rgba(232, 255, 42, 0.52)',
+          uiBg: 'rgba(18, 18, 18, 0.62)',
+          uiBorder: 'rgba(232, 255, 42, 0.24)',
+          uiInk: '#E8FF2A',
+          uiMuted: 'rgba(232, 255, 42, 0.52)',
+          panelBg: 'rgba(12, 12, 12, 0.95)',
+          grad: ['#181A09', '#2B300E', '#464E15', '#69751D']
+        },
+        {
+          id: 'acid-field',
+          name: 'Acid Field',
+          bg: '#E8FF2A',
+          inkFocus: '#0A0A0A',
+          inkDim: '#A8B81E',
+          checkedDim: '#7E9112',
+          checkedFocus: '#1E3304',
+          glow: 'rgba(10, 10, 10, 0.32)',
+          uiBg: 'rgba(232, 255, 42, 0.72)',
+          uiBorder: 'rgba(10, 10, 10, 0.25)',
+          uiInk: '#0A0A0A',
+          uiMuted: 'rgba(10, 10, 10, 0.52)',
+          panelBg: 'rgba(232, 255, 42, 0.96)',
+          grad: ['#C7DA22', '#9EAD18', '#6B750E', '#3A4006']
+        },
+        {
+          id: 'cobalt-acid',
+          name: 'Cobalt Acid',
+          bg: '#0A1AFF',
+          inkFocus: '#E8FF2A',
+          inkDim: '#2E42FF',
+          checkedDim: '#4C66FF',
+          checkedFocus: '#C4FF6B',
+          glow: 'rgba(232, 255, 42, 0.5)',
+          uiBg: 'rgba(10, 26, 204, 0.65)',
+          uiBorder: 'rgba(232, 255, 42, 0.28)',
+          uiInk: '#E8FF2A',
+          uiMuted: 'rgba(232, 255, 42, 0.55)',
+          panelBg: 'rgba(10, 26, 180, 0.96)',
+          grad: ['#002078', '#0036C4', '#4B78B8', '#A5BF32']
+        },
+        {
+          id: 'chalk-cobalt',
+          name: 'Chalk Cobalt',
+          bg: '#F4F3EE',
+          inkFocus: '#0A1AFF',
+          inkDim: '#C8C7C0',
+          checkedDim: '#9DA7C8',
+          checkedFocus: '#2948FF',
+          glow: 'rgba(10, 26, 255, 0.35)',
+          uiBg: 'rgba(244, 243, 238, 0.76)',
+          uiBorder: 'rgba(10, 26, 255, 0.24)',
+          uiInk: '#0A1AFF',
+          uiMuted: 'rgba(10, 26, 255, 0.52)',
+          panelBg: 'rgba(244, 243, 238, 0.96)',
+          grad: ['#D2D2C8', '#9DA8C9', '#5A7AE0', '#0A1AFF']
+        }
+      ];
+
+      const FX_MODES = [
+        {
+          id: 'ribbon',
+          name: 'Ribbon',
+          icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9c2.5-3 5.5-3 8 0s5.5 3 8 0 2.5-3 4-1"/><path d="M2 15c2.5-3 5.5-3 8 0s5.5 3 8 0 2.5-3 4-1"/></svg>`
+        },
+        {
+          id: 'cascade',
+          name: 'Cascade',
+          icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="12" y2="6"/><line x1="7" y1="10" x2="16" y2="10"/><line x1="10" y1="14" x2="19" y2="14"/><line x1="13" y1="18" x2="21" y2="18"/></svg>`
+        },
+        {
+          id: 'none',
+          name: 'None',
+          icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="12" x2="20" y2="12"/><line x1="6" y1="18" x2="18" y2="6"/></svg>`
+        }
+      ];
+
+      const FONTS = [
+        {
+          id: 'sans',
+          cls: 'font-sans',
+          icon: `<svg viewBox="0 0 24 24" fill="currentColor"><text x="3" y="17" font-family="Inter,sans-serif" font-size="14" font-weight="800">Aa</text></svg>`
+        },
+        {
+          id: 'comic',
+          cls: 'font-comic',
+          icon: `<svg viewBox="0 0 24 24" fill="currentColor"><g transform="rotate(-7 12 12)"><text x="2.5" y="17" font-family="Comic Sans MS,cursive" font-size="13.5" font-weight="700">Aa</text></g></svg>`
+        },
+        {
+          id: 'serif',
+          cls: 'font-serif',
+          icon: `<svg viewBox="0 0 24 24" fill="currentColor"><text x="3" y="17.5" font-family="Georgia,serif" font-style="italic" font-size="15">Aa</text></svg>`
+        },
+        {
+          id: 'mono',
+          cls: 'font-mono',
+          icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 8 10 12 5 16"/><line x1="12" y1="16" x2="19" y2="16"/></svg>`
+        },
+        {
+          id: 'poster',
+          cls: 'font-poster',
+          icon: `<svg viewBox="0 0 24 24" fill="currentColor"><text x="4" y="18" font-family="Impact,sans-serif" font-size="16" transform="scale(0.88,1.12)" transform-origin="12 12">AA</text></svg>`
+        },
+        {
+          id: 'wingdings',
+          cls: 'font-wingdings',
+          icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><polygon points="7 4 8.5 7.5 12 8.5 8.5 9.5 7 13 5.5 9.5 2 8.5 5.5 7.5"/><polygon points="17 5 20 9 17 13 14 9"/><path d="M5 18c2.5-2.5 5.5-2.5 8 0-2.5 2.5-5.5 2.5-8 0z"/><circle cx="9" cy="18" r="1" fill="currentColor"/></svg>`
+        },
+        {
+          id: 'emoji',
+          cls: 'font-emoji',
+          icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="9.2" cy="10.2" r="1" fill="currentColor"/><circle cx="14.8" cy="10.2" r="1" fill="currentColor"/><path d="M8.8 14.5c1 1.4 2.1 2 3.2 2s2.2-.6 3.2-2"/><path d="M19.5 3.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" fill="currentColor" stroke="none"/></svg>`
+        }
+      ];
+
+      const THEME_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>`;
+
+      const DEFAULT_NOTES = [
+        'keep mornings unhurried before the first screen',
+        'walk without headphones once a week',
+        'drink water before coffee every single day',
+        'call someone I miss instead of only texting',
+        'spend one Sunday a month completely offline without checking a single feed',
+        'finish the half-written projects before starting new ones',
+        'read twenty pages before sleep instead of scrolling',
+        'cook one slow meal from scratch each week',
+        'arrive five minutes early and just wait',
+        'treat rest as part of the work',
+        'protect one quiet hour every evening',
+        'write down small good things before they fade',
+        'stop apologizing for needing space',
+        'listen all the way through before replying',
+        'take the longer walk home when the weather is kind',
+        'keep fewer tabs open in my browser and my head',
+        'learn one song on an instrument all the way through',
+        'say no cleanly without over-explaining',
+        'stretch for ten minutes when the afternoon drags',
+        'buy fewer things and repair the ones I already love',
+        'watch the sky change color at least once a week',
+        'leave my phone in another room overnight',
+        'send a handwritten postcard for no occasion',
+        'sit in a cafe with a notebook and nothing else',
+        'let unfinished conversations breathe instead of rushing',
+        'keep a small plant alive all year long',
+        'go to bed before midnight on weeknights',
+        'walk in the rain instead of waiting it out',
+        'ask better questions instead of waiting to speak',
+        'sleep an extra hour before chasing the day',
+        'say yes to the unplanned coffee',
+        'leave room for afternoons with no schedule',
+        'notice when enough is already enough',
+        'make something with my hands that never goes online',
+        'keep my desk clear before closing the laptop',
+        'forgive myself faster for slow days',
+        'take photos of ordinary light, not just landmarks',
+        'learn the names of the trees on my street',
+        'eat lunch away from every screen',
+        'speak more gently to myself when tired',
+        'carry a paperback everywhere I go',
+        'let silence sit comfortably between friends'
+      ];
+
+      /* =======================================================================
+         2. WINGDINGS & EMOJI CASE-SENSITIVE CIPHERS
+         ======================================================================= */
+      const WING_LOWER = '☀☁☂☃☄★☆☇☈☉☊☋☌☍☎☏☐☑☒☓☔☕☖☗☘☙';
+      const WING_UPPER = '❖✦✧✩✪✫✬✭✮✯✰✱✲✳✴✵✶✷✸✹✺✻✼✽✾✿';
+      const WING_DIGITS = '⓪①②③④⑤⑥⑦⑧⑨';
+
+      const EMOJI_LOWER = [
+        '🍎','🐝','🌵','🐬','🌿','🦊','🍇','🍯','🧊','🪼','🥝','🍋','🍄',
+        '🌙','🍊','🍑','🪶','🌹','🍓','🌷','☂️','🎻','🌊','🫧','🍋','🦓'
+      ];
+      const EMOJI_UPPER = [
+        '🌋','🦋','👑','🐉','🦅','🔥','🌌','🏛️','⚡','🪐','🔑','🦁','🏔️',
+        '🧭','🦉','🦚','💎','🚀','☀️','🐯','🦄','🌋','🐋','✨','🌻','⚡'
+      ];
+      const EMOJI_DIGITS = ['0️⃣','1️⃣','2️⃣','3️⃣','4️⃣','5️⃣','6️⃣','7️⃣','8️⃣','9️⃣'];
+
+      function transformForFont(text, fontId) {
+        if (fontId !== 'wingdings' && fontId !== 'emoji') return text;
+        let out = '';
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          const code = ch.charCodeAt(0);
+          if (ch === ' ') {
+            out += ' ';
+          } else if (code >= 97 && code <= 122) {
+            const idx = code - 97;
+            out += fontId === 'wingdings' ? WING_LOWER[idx] : EMOJI_LOWER[idx];
+          } else if (code >= 65 && code <= 90) {
+            const idx = code - 65;
+            out += fontId === 'wingdings' ? WING_UPPER[idx] : EMOJI_UPPER[idx];
+          } else if (code >= 48 && code <= 57) {
+            const idx = code - 48;
+            out += fontId === 'wingdings' ? WING_DIGITS[idx] : EMOJI_DIGITS[idx];
+          } else {
+            out += fontId === 'wingdings' ? '·' : '✨';
+          }
+        }
+        return out;
+      }
+
+      /* =======================================================================
+         3. WORD-BOUNDARY-SAFE PROFANITY CENSOR FILTER
+         ======================================================================= */
+      const BAD_WORDS = [
+        'fuck', 'shit', 'bitch', 'asshole', 'bastard', 'cunt', 'dick', 'pussy',
+        'whore', 'slut', 'cock', 'fag', 'faggot', 'nigger', 'nigga', 'retard',
+        'motherfucker', 'bullshit', 'dumbass', 'jackass', 'twat', 'wanker', 'prick'
+      ];
+      const BAD_SET = new Set(BAD_WORDS);
+
+      function normalizeLeet(word) {
+        return word
+          .toLowerCase()
+          .replace(/0/g, 'o')
+          .replace(/[1!|]/g, 'i')
+          .replace(/3/g, 'e')
+          .replace(/[4@]/g, 'a')
+          .replace(/[5$]/g, 's')
+          .replace(/7/g, 't')
+          .replace(/[^a-z]/g, '');
+      }
+
+      function isProfaneToken(token) {
+        const clean = normalizeLeet(token);
+        if (!clean || clean.length < 3) return false;
+        if (BAD_SET.has(clean)) return true;
+        // Check common suffixes on exact bad roots
+        for (let i = 0; i < BAD_WORDS.length; i++) {
+          const root = BAD_WORDS[i];
+          if (clean.startsWith(root)) {
+            const rest = clean.slice(root.length);
+            if (/^(s|es|ed|ing|er|ers|y|ish|face|head|bag|hole|tard)?$/.test(rest)) {
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+
+      function censorText(input) {
+        const str = String(input || '').replace(/\s+/g, ' ').trim();
+        if (!str) return { text: '', censored: false };
+        let censored = false;
+        const result = str.replace(/\b[A-Za-z0-9@$!|*']+\b/g, token => {
+          if (isProfaneToken(token)) {
+            censored = true;
+            return token.length <= 2 ? '**' : token[0] + '*'.repeat(token.length - 1);
+          }
+          return token;
+        });
+        return { text: result, censored };
+      }
+
+      /* =======================================================================
+         4. SAFE STORAGE WITH IN-MEMORY FALLBACK & MIGRATION
+         ======================================================================= */
+      function safeGetItem(key) {
+        try {
+          return window.localStorage.getItem(key);
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function safeSetItem(key, val) {
+        try {
+          window.localStorage.setItem(key, val);
+        } catch (e) {
+          // Sandboxed iframe fallback: keep in-memory state silently
+        }
+      }
+
+      function loadState() {
+        const keys = [STORAGE_KEY, ...LEGACY_KEYS];
+        for (let i = 0; i < keys.length; i++) {
+          try {
+            const raw = safeGetItem(keys[i]);
+            if (!raw) continue;
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.notes) && parsed.notes.length) {
+              const cleaned = parsed.notes
+                .map(n => censorText(typeof n === 'string' ? n : (n && n.text) || '').text)
+                .filter(Boolean);
+              if (cleaned.length) {
+                const checkIns = (parsed.checkIns && typeof parsed.checkIns === 'object') ? parsed.checkIns : {};
+                return {
+                  themeIdx: Number.isInteger(parsed.themeIdx) ? ((parsed.themeIdx % THEMES.length) + THEMES.length) % THEMES.length : 0,
+                  fxIdx: Number.isInteger(parsed.fxIdx) ? ((parsed.fxIdx % FX_MODES.length) + FX_MODES.length) % FX_MODES.length : 0,
+                  fontIdx: Number.isInteger(parsed.fontIdx) ? ((parsed.fontIdx % FONTS.length) + FONTS.length) % FONTS.length : 0,
+                  notes: cleaned,
+                  checkIns
+                };
+              }
+            }
+          } catch (e) {}
+        }
+        return {
+          themeIdx: 0,
+          fxIdx: 0,
+          fontIdx: 0,
+          notes: DEFAULT_NOTES.slice(),
+          checkIns: {}
+        };
+      }
+
+      let state = loadState();
+
+      function saveState() {
+        try {
+          safeSetItem(STORAGE_KEY, JSON.stringify({
+            themeIdx: state.themeIdx,
+            fxIdx: state.fxIdx,
+            fontIdx: state.fontIdx,
+            notes: state.notes,
+            checkIns: state.checkIns
+          }));
+        } catch (e) {}
+      }
+
+      /* =======================================================================
+         5. ALWAYS-ON ASMR WEB AUDIO SUITE (ERROR-PROOF)
+         ======================================================================= */
+      let audioCtx = null;
+      let noiseBuf = null;
+      let lastDialTime = 0;
+      let lastHoverTime = 0;
+      let autoNoteStep = 0;
+      const AUTO_PENTATONIC = [329.63, 392.0, 440.0, 523.25, 587.33];
+
+      function ensureAudio() {
+        try {
+          if (!audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            audioCtx = new Ctx();
+            const len = Math.floor(audioCtx.sampleRate * 0.06);
+            noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+            const data = noiseBuf.getChannelData(0);
+            for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(() => {});
+          }
+          return audioCtx;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      // Safely unlock AudioContext on first user gesture
+      ['pointerdown', 'keydown', 'wheel'].forEach(evt => {
+        window.addEventListener(evt, () => { ensureAudio(); }, { passive: true, once: true });
+      });
+
+      // 1. Mechanical Dial Scroll Detent (every 22px, rate-limited 32ms)
+      function playDialDetent(speedNorm) {
+        try {
+          const now = performance.now();
+          if (now - lastDialTime < 32) return;
+          lastDialTime = now;
+          const ctx = ensureAudio();
+          if (!ctx || !noiseBuf || ctx.state !== 'running') return;
+          const t = ctx.currentTime;
+
+          // Filtered noise click
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuf;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(1450 + Math.min(1, speedNorm) * 750, t);
+          bp.Q.setValueAtTime(3.2, t);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(0.055, t + 0.002);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.018);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(ctx.destination);
+          src.start(t);
+          src.stop(t + 0.022);
+
+          // Woody body transient
+          const osc = ctx.createOscillator();
+          const og = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(310 + Math.min(1, speedNorm) * 90, t);
+          osc.frequency.exponentialRampToValueAtTime(120, t + 0.016);
+          og.gain.setValueAtTime(0.0001, t);
+          og.gain.exponentialRampToValueAtTime(0.032, t + 0.002);
+          og.gain.exponentialRampToValueAtTime(0.0001, t + 0.018);
+          osc.connect(og);
+          og.connect(ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.022);
+        } catch (e) {}
+      }
+
+      // 2. Hover Whisper (520-680Hz sine + air puff, rate-limited 65ms)
+      function playHoverWhisper() {
+        try {
+          const now = performance.now();
+          if (now - lastHoverTime < 65) return;
+          lastHoverTime = now;
+          const ctx = ensureAudio();
+          if (!ctx || !noiseBuf || ctx.state !== 'running') return;
+          const t = ctx.currentTime;
+
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          const freq = 520 + Math.random() * 160;
+          osc.frequency.setValueAtTime(freq, t);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.06, t + 0.045);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(0.018, t + 0.008);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+          osc.connect(g);
+          g.connect(ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.06);
+
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuf;
+          const hp = ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.setValueAtTime(3400, t);
+          const ng = ctx.createGain();
+          ng.gain.setValueAtTime(0.0001, t);
+          ng.gain.exponentialRampToValueAtTime(0.012, t + 0.006);
+          ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.032);
+          src.connect(hp);
+          hp.connect(ng);
+          ng.connect(ctx.destination);
+          src.start(t);
+          src.stop(t + 0.038);
+        } catch (e) {}
+      }
+
+      // 3. Click Press (warm felt-mallet double-harmonic 240Hz + 360Hz)
+      function playClickPress() {
+        try {
+          const ctx = ensureAudio();
+          if (!ctx || ctx.state !== 'running') return;
+          const t = ctx.currentTime;
+          [240, 360].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            osc.frequency.exponentialRampToValueAtTime(freq * 0.96, t + 0.14);
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.exponentialRampToValueAtTime(idx === 0 ? 0.042 : 0.022, t + 0.008);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.18);
+          });
+        } catch (e) {}
+      }
+
+      // 4. Auto-Advance Chime (soft, warm pentatonic)
+      function playAutoChime() {
+        try {
+          const ctx = ensureAudio();
+          if (!ctx || ctx.state !== 'running') return;
+          const t = ctx.currentTime;
+          const freq = AUTO_PENTATONIC[autoNoteStep % AUTO_PENTATONIC.length];
+          autoNoteStep++;
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(0.014, t + 0.035);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+          osc.connect(g);
+          g.connect(ctx.destination);
+          osc.start(t);
+          osc.stop(t + 0.7);
+        } catch (e) {}
+      }
+
+      // 5. Key-Tick (ultra-soft mechanical tick when typing in inline composer)
+      function playKeyTick() {
+        try {
+          const ctx = ensureAudio();
+          if (!ctx || !noiseBuf || ctx.state !== 'running') return;
+          const t = ctx.currentTime;
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuf;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(1900 + Math.random() * 450, t);
+          bp.Q.setValueAtTime(4.5, t);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(0.022, t + 0.0015);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.012);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(ctx.destination);
+          src.start(t);
+          src.stop(t + 0.016);
+        } catch (e) {}
+      }
+
+      // 6. Lock-In Stamp Sound (soft felt thud + ascending harmonic chime)
+      function playLockInSound() {
+        try {
+          const ctx = ensureAudio();
+          if (!ctx || ctx.state !== 'running') return;
+          const t = ctx.currentTime;
+
+          // Soft felt thud
+          const thud = ctx.createOscillator();
+          const tg = ctx.createGain();
+          thud.type = 'sine';
+          thud.frequency.setValueAtTime(155, t);
+          thud.frequency.exponentialRampToValueAtTime(62, t + 0.14);
+          tg.gain.setValueAtTime(0.0001, t);
+          tg.gain.exponentialRampToValueAtTime(0.065, t + 0.008);
+          tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+          thud.connect(tg);
+          tg.connect(ctx.destination);
+          thud.start(t);
+          thud.stop(t + 0.2);
+
+          // Ascending harmonic chime
+          [329.63, 440.0, 587.33].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            const start = t + 0.04 + idx * 0.055;
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, start);
+            g.gain.setValueAtTime(0.0001, start);
+            g.gain.exponentialRampToValueAtTime(0.024, start + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, start + 0.45);
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start(start);
+            osc.stop(start + 0.48);
+          });
+        } catch (e) {}
+      }
+
+      /* =======================================================================
+         6. COLOR INTERPOLATION & 24-HOUR DAILY CHECK-IN DECAY
+         ======================================================================= */
+      function hexToRgb(hex) {
+        const h = hex.replace('#', '');
+        const n = parseInt(h, 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      }
+
+      function sampleGradRgb(stopsRgb, t) {
+        const clamped = Math.max(0, Math.min(1, t));
+        const scaled = clamped * (stopsRgb.length - 1);
+        const i = Math.min(stopsRgb.length - 2, Math.floor(scaled));
+        const f = scaled - i;
+        const a = stopsRgb[i];
+        const b = stopsRgb[i + 1];
+        return [
+          a[0] + (b[0] - a[0]) * f,
+          a[1] + (b[1] - a[1]) * f,
+          a[2] + (b[2] - a[2]) * f
+        ];
+      }
+
+      let activeDimRgb = [43, 46, 18];
+      let activeFocusRgb = [232, 255, 42];
+      let activeCheckedDimRgb = [75, 94, 30];
+      let activeCheckedFocusRgb = [184, 255, 87];
+      let activeGradRgb = [[24, 26, 9], [43, 48, 14], [70, 78, 21], [105, 117, 29]];
+
+      function getCheckInFreshness(rawText) {
+        const ts = state.checkIns && state.checkIns[rawText];
+        if (!ts) return 0;
+        const f = 1 - (Date.now() - ts) / DAY_MS;
+        return f > 0 ? Math.min(1, f) : 0;
+      }
+
+      function getCheckInColor(rawText, isFocused) {
+        const f = getCheckInFreshness(rawText);
+        if (f <= 0) return '';
+        const base = isFocused ? activeFocusRgb : activeDimRgb;
+        const target = isFocused ? activeCheckedFocusRgb : activeCheckedDimRgb;
+        const r = Math.round(base[0] + (target[0] - base[0]) * f);
+        const g = Math.round(base[1] + (target[1] - base[1]) * f);
+        const b = Math.round(base[2] + (target[2] - base[2]) * f);
+        return `rgb(${r},${g},${b})`;
+      }
+
+      /* =======================================================================
+         7. DOM REFERENCES & UI HELPERS
+         ======================================================================= */
+      const trackEl = document.getElementById('track');
+      const btnTheme = document.getElementById('btn-theme');
+      const btnFx = document.getElementById('btn-fx');
+      const btnFont = document.getElementById('btn-font');
+      const btnAdd = document.getElementById('btn-add');
+      const whisperEl = document.getElementById('whisper');
+      const inlineComposer = document.getElementById('inline-composer');
+      const inlineMirror = document.getElementById('inline-mirror');
+      const stampPreview = document.getElementById('stamp-preview');
+      const managerBackdrop = document.getElementById('manager-backdrop');
+      const mgrCount = document.getElementById('mgr-count');
+      const mgrClose = document.getElementById('mgr-close');
+      const mgrQuickAdd = document.getElementById('mgr-quick-add');
+      const mgrFilter = document.getElementById('mgr-filter');
+      const mgrList = document.getElementById('mgr-list');
+      const mgrExport = document.getElementById('mgr-export');
+      const mgrImport = document.getElementById('mgr-import');
+      const mgrFile = document.getElementById('mgr-file');
+      const mgrReset = document.getElementById('mgr-reset');
+
+      let whisperTimer = null;
+      function showWhisper(msg) {
+        if (!whisperEl) return;
+        whisperEl.textContent = msg;
+        whisperEl.classList.add('show');
+        clearTimeout(whisperTimer);
+        whisperTimer = setTimeout(() => {
+          whisperEl.classList.remove('show');
+        }, 1400);
+      }
+
+      function popButton(btn) {
+        if (!btn) return;
+        btn.classList.remove('pop');
+        void btn.offsetWidth;
+        btn.classList.add('pop');
+      }
+
+      /* =======================================================================
+         8. WALL STATE & BUILDER (3 IDENTICAL BLOCKS, ZERO TRAILING GAPS)
+         ======================================================================= */
+      let rowRecords = [];
+      let blockHeight = 1000;
+      let scrollY = 0;
+      let targetScrollY = 0;
+      let scrollVel = 0;
+      let dialAccum = 0;
+
+      // Smooth exponential decay scroll-effect envelope
+      let fxEnergy = 0;
+      let fxPhase = 0;
+      let fxDir = 1;
+
+      // Focus & Panning state
+      let activeNote = null;
+      let activeMode = 'none'; // 'none' | 'random' | 'hover' | 'click'
+      let randomTimer = null;
+      let leaveTimer = null;
+      let clickReturnTimer = null;
+
+      let panState = {
+        active: false,
+        rowRec: null,
+        phase: 'idle', // 'align' | 'waitStart' | 'panRight' | 'waitEnd' | 'panLeft'
+        startX: 0,
+        endX: 0,
+        timer: 0
+      };
+
+      function resetPan(restoreRow) {
+        if (restoreRow && panState.rowRec) {
+          panState.rowRec.targetX = panState.rowRec.baseOffset;
+        }
+        panState.active = false;
+        panState.rowRec = null;
+        panState.phase = 'idle';
+        panState.timer = 0;
+      }
+
+      function applyCheckInColors() {
+        const isEmojiFont = (FONTS[state.fontIdx] || FONTS[0]).id === 'emoji';
+        for (let i = 0; i < rowRecords.length; i++) {
+          const notes = rowRecords[i].notes;
+          for (let j = 0; j < notes.length; j++) {
+            const noteEl = notes[j];
+            const rawText = noteEl.dataset.rawText || '';
+            const isFocused = noteEl === activeNote;
+            if (isEmojiFont) {
+              noteEl.style.color = '';
+              if (isFocused) {
+                noteEl.style.opacity = '';
+                noteEl.style.filter = '';
+              } else {
+                const f = getCheckInFreshness(rawText);
+                noteEl.style.opacity = f > 0 ? (0.24 + f * 0.44).toFixed(2) : '';
+                noteEl.style.filter = f > 0 ? `saturate(${(0.25 + f * 0.7).toFixed(2)}) brightness(${(0.75 + f * 0.25).toFixed(2)})` : '';
+              }
+            } else {
+              noteEl.style.opacity = '';
+              noteEl.style.filter = '';
+              noteEl.style.color = getCheckInColor(rawText, isFocused);
+            }
+          }
+        }
+      }
+
+      function applyTheme() {
+        const t = THEMES[state.themeIdx] || THEMES[0];
+        const root = document.documentElement.style;
+        root.setProperty('--bg', t.bg);
+        root.setProperty('--ink-focus', t.inkFocus);
+        root.setProperty('--ink-dim', t.inkDim);
+        root.setProperty('--glow', t.glow);
+        root.setProperty('--ui-bg', t.uiBg);
+        root.setProperty('--ui-border', t.uiBorder);
+        root.setProperty('--ui-ink', t.uiInk);
+        root.setProperty('--ui-muted', t.uiMuted);
+        root.setProperty('--panel-bg', t.panelBg);
+        activeDimRgb = hexToRgb(t.inkDim);
+        activeFocusRgb = hexToRgb(t.inkFocus);
+        activeCheckedDimRgb = hexToRgb(t.checkedDim);
+        activeCheckedFocusRgb = hexToRgb(t.checkedFocus);
+        activeGradRgb = t.grad.map(hexToRgb);
+        if (btnTheme) btnTheme.innerHTML = THEME_ICON;
+        applyCheckInColors();
+      }
+
+      function applyFxIcon() {
+        const fx = FX_MODES[state.fxIdx] || FX_MODES[0];
+        if (btnFx) btnFx.innerHTML = fx.icon;
+      }
+
+      function applyFontClass() {
+        const f = FONTS[state.fontIdx] || FONTS[0];
+        document.body.className = f.cls;
+        if (btnFont) btnFont.innerHTML = f.icon;
+      }
+
+      function buildWall() {
+        if (!trackEl) return;
+        clearFocus();
+        trackEl.innerHTML = '';
+        rowRecords = [];
+
+        const notesList = state.notes.length ? state.notes : DEFAULT_NOTES;
+        const fontId = (FONTS[state.fontIdx] || FONTS[0]).id;
+        const vw = Math.max(320, window.innerWidth);
+        const vh = Math.max(480, window.innerHeight);
+
+        // Estimate average character width to pack rows to >= 2.35 * vw
+        const estFontPx = Math.max(28, Math.min(54, vw * 0.044));
+        const estCharPx = fontId === 'emoji' ? estFontPx * 1.15 : estFontPx * 0.56;
+        const targetRowPx = vw * 2.45;
+        const rowCount = Math.max(18, Math.ceil((vh * 1.65) / (estFontPx * 1.06)));
+
+        // Deterministic row definitions for one block
+        const rowDefs = [];
+        let noteCursor = 0;
+        for (let r = 0; r < rowCount; r++) {
+          const rowNotes = [];
+          let accPx = 0;
+          let guard = 0;
+          while (accPx < targetRowPx && guard < 40) {
+            const raw = notesList[noteCursor % notesList.length];
+            noteCursor++;
+            rowNotes.push(raw);
+            accPx += raw.length * estCharPx + estFontPx * 0.48;
+            guard++;
+          }
+          // Deterministic staggered negative left offset so both edges overflow
+          const stagger = -Math.round((0.12 + ((r * 37) % 100) / 100 * 0.48) * vw);
+          rowDefs.push({ rowNotes, baseOffset: stagger });
+        }
+
+        // Build 3 consecutive identical blocks for seamless infinite vertical looping
+        let firstBlockEl = null;
+        for (let b = 0; b < 3; b++) {
+          const blockEl = document.createElement('div');
+          blockEl.className = 'wall-block';
+          if (b === 0) firstBlockEl = blockEl;
+
+          for (let r = 0; r < rowDefs.length; r++) {
+            const def = rowDefs[r];
+            const rowEl = document.createElement('div');
+            rowEl.className = 'row';
+            rowEl.style.transform = `translate3d(${def.baseOffset}px, 0, 0)`;
+
+            const rec = {
+              el: rowEl,
+              baseOffset: def.baseOffset,
+              curX: def.baseOffset,
+              targetX: def.baseOffset,
+              notes: [],
+              words: [],
+              hadFx: false
+            };
+
+            for (let n = 0; n < def.rowNotes.length; n++) {
+              const rawText = def.rowNotes[n];
+              const noteEl = document.createElement('span');
+              noteEl.className = 'note';
+              noteEl.dataset.rawText = rawText;
+              noteEl._rowRec = rec;
+
+              const displayStr = transformForFont(rawText, fontId);
+              const tokens = displayStr.split(' ');
+              for (let w = 0; w < tokens.length; w++) {
+                const wordSpan = document.createElement('span');
+                wordSpan.className = 'w';
+                wordSpan.textContent = w < tokens.length - 1 ? tokens[w] + ' ' : tokens[w];
+                noteEl.appendChild(wordSpan);
+                rec.words.push(wordSpan);
+              }
+
+              rowEl.appendChild(noteEl);
+              rec.notes.push(noteEl);
+            }
+
+            blockEl.appendChild(rowEl);
+            rowRecords.push(rec);
+          }
+          trackEl.appendChild(blockEl);
+        }
+
+        blockHeight = firstBlockEl ? firstBlockEl.getBoundingClientRect().height : vh * 1.65;
+        if (!blockHeight || blockHeight < 200) blockHeight = vh * 1.65;
+
+        // Start cleanly in the middle block
+        scrollY = blockHeight;
+        targetScrollY = blockHeight;
+        trackEl.style.transform = `translate3d(0, ${-scrollY}px, 0)`;
+
+        applyCheckInColors();
+        scheduleRandomNext(650);
+      }
+
+      /* =======================================================================
+         9. FOCUS, CLICK RIPPLE & UNIFIED OVERSIZED NOTE PANNING
+         ======================================================================= */
+      function clearFocus() {
+        clearTimeout(randomTimer);
+        clearTimeout(leaveTimer);
+        clearTimeout(clickReturnTimer);
+        if (activeNote) {
+          activeNote.classList.remove('focused', 'click-halo');
+          if (activeNote._rowRec) {
+            activeNote._rowRec.targetX = activeNote._rowRec.baseOffset;
+          }
+        }
+        resetPan(true);
+        activeNote = null;
+        activeMode = 'none';
+        applyCheckInColors();
+      }
+
+      function triggerClickVisual(noteEl) {
+        if (!noteEl) return;
+        noteEl.classList.remove('click-halo');
+        void noteEl.offsetWidth;
+        noteEl.classList.add('click-halo');
+        setTimeout(() => {
+          if (noteEl) noteEl.classList.remove('click-halo');
+        }, 760);
+
+        const words = noteEl.querySelectorAll('.w');
+        for (let i = 0; i < words.length; i++) {
+          const w = words[i];
+          w.classList.remove('click-ripple');
+          w.style.setProperty('--ripple-delay', `${i * 32}ms`);
+          void w.offsetWidth;
+          w.classList.add('click-ripple');
+        }
+      }
+
+      function focusNote(noteEl, mode) {
+        if (!noteEl || !noteEl._rowRec) return;
+        clearTimeout(randomTimer);
+        clearTimeout(leaveTimer);
+        clearTimeout(clickReturnTimer);
+
+        if (activeNote && activeNote !== noteEl) {
+          activeNote.classList.remove('focused', 'click-halo');
+          if (activeNote._rowRec && activeNote._rowRec !== noteEl._rowRec) {
+            activeNote._rowRec.targetX = activeNote._rowRec.baseOffset;
+          }
+        }
+        resetPan(false);
+
+        activeNote = noteEl;
+        activeMode = mode;
+        noteEl.classList.add('focused');
+        applyCheckInColors();
+
+        const vw = window.innerWidth;
+        const margin = 28;
+        const rec = noteEl._rowRec;
+        const nr = noteEl.getBoundingClientRect();
+
+        const isOversized = nr.width > vw - margin * 2;
+        const isClippedLeft = nr.left < margin;
+        const isClippedRight = nr.right > vw - margin;
+
+        if (isOversized) {
+          const alignDelta = margin - nr.left;
+          const startX = rec.curX + alignDelta;
+          const endX = startX - (nr.width - (vw - margin * 2));
+          rec.targetX = startX;
+          panState.active = true;
+          panState.rowRec = rec;
+          panState.phase = 'align';
+          panState.startX = startX;
+          panState.endX = endX;
+          panState.timer = 0;
+        } else {
+          if (isClippedLeft) {
+            rec.targetX = rec.curX + (margin - nr.left);
+          } else if (isClippedRight) {
+            rec.targetX = rec.curX - (nr.right - (vw - margin));
+          }
+          if (mode === 'random') {
+            scheduleRandomNext(6800);
+          } else if (mode === 'click') {
+            clickReturnTimer = setTimeout(() => {
+              if (activeMode === 'click' && !isOverlayOpen()) {
+                pickRandomVisibleNote(true);
+              }
+            }, 8000);
+          }
+        }
+      }
+
+      function pickRandomVisibleNote(withChime) {
+        if (isOverlayOpen()) return;
+        const vh = window.innerHeight;
+        const visibleNotes = [];
+        for (let i = 0; i < rowRecords.length; i++) {
+          const r = rowRecords[i].el.getBoundingClientRect();
+          if (r.top >= 18 && r.bottom <= vh - 18) {
+            const notes = rowRecords[i].notes;
+            for (let j = 0; j < notes.length; j++) {
+              if (notes[j] !== activeNote) visibleNotes.push(notes[j]);
+            }
+          }
+        }
+        if (!visibleNotes.length) {
+          scheduleRandomNext(1200);
+          return;
+        }
+        const pick = visibleNotes[Math.floor(Math.random() * visibleNotes.length)];
+        focusNote(pick, 'random');
+        if (withChime) playAutoChime();
+      }
+
+      function scheduleRandomNext(delayMs) {
+        clearTimeout(randomTimer);
+        randomTimer = setTimeout(() => {
+          if (!isOverlayOpen() && (activeMode === 'none' || activeMode === 'random')) {
+            pickRandomVisibleNote(true);
+          }
+        }, delayMs);
+      }
+
+      /* =======================================================================
+         10. INPUT LISTENERS (WHEEL, TOUCH, STABLE HOVER, CLICK)
+         ======================================================================= */
+      let composing = false;
+      let stamping = false;
+
+      function isOverlayOpen() {
+        return composing || stamping || (managerBackdrop && managerBackdrop.classList.contains('open'));
+      }
+
+      let lastMouseX = -9999;
+      let lastMouseY = -9999;
+      let lastMouseMoveTime = 0;
+
+      function isMouseActivelyMoving() {
+        return (performance.now() - lastMouseMoveTime) <= 120;
+      }
+
+      // Stable hover tracking driven strictly by real pointer movement (> 2px)
+      // Horizontal row gliding will NEVER fire a false mouseleave or drop hover!
+      window.addEventListener('pointermove', e => {
+        if (e.pointerType !== 'mouse') return;
+        const dx = e.clientX - lastMouseX;
+        const dy = e.clientY - lastMouseY;
+        if (Math.hypot(dx, dy) <= 2) return;
+
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        lastMouseMoveTime = performance.now();
+
+        if (isOverlayOpen()) return;
+
+        const hit = document.elementFromPoint(e.clientX, e.clientY);
+        const noteEl = hit ? hit.closest('.note') : null;
+
+        if (noteEl) {
+          clearTimeout(leaveTimer);
+          if (noteEl !== activeNote || activeMode !== 'hover') {
+            focusNote(noteEl, 'hover');
+            playHoverWhisper();
+          }
+        } else if (activeMode === 'hover') {
+          clearTimeout(leaveTimer);
+          leaveTimer = setTimeout(() => {
+            if (activeMode === 'hover' && !isOverlayOpen()) {
+              clearFocus();
+              scheduleRandomNext(650);
+            }
+          }, 450);
+        }
+      }, { passive: true });
+
+      // Custom damped wheel scroll
+      window.addEventListener('wheel', e => {
+        if (isOverlayOpen()) return;
+        e.preventDefault();
+        const clamped = Math.max(-38, Math.min(38, e.deltaY * 0.28));
+        targetScrollY += clamped;
+
+        // If mouse is still while scrolling, unselect immediately
+        if (!isMouseActivelyMoving() && activeNote) {
+          clearFocus();
+          scheduleRandomNext(1400);
+        }
+      }, { passive: false });
+
+      // Custom damped touch scroll
+      let touchStartY = 0;
+      let touchLastY = 0;
+      let touchMovedDist = 0;
+
+      window.addEventListener('touchstart', e => {
+        if (isOverlayOpen() || !e.touches.length) return;
+        touchStartY = e.touches[0].clientY;
+        touchLastY = touchStartY;
+        touchMovedDist = 0;
+      }, { passive: true });
+
+      window.addEventListener('touchmove', e => {
+        if (isOverlayOpen() || !e.touches.length) return;
+        const y = e.touches[0].clientY;
+        const dy = touchLastY - y;
+        touchLastY = y;
+        touchMovedDist += Math.abs(dy);
+        if (touchMovedDist > 6) {
+          e.preventDefault();
+          targetScrollY += dy * 0.52;
+          if (activeNote) {
+            clearFocus();
+            scheduleRandomNext(1400);
+          }
+        }
+      }, { passive: false });
+
+      // Click / Tap on a note
+      if (trackEl) {
+        trackEl.addEventListener('click', e => {
+          if (isOverlayOpen() || touchMovedDist > 8) return;
+          const noteEl = e.target.closest('.note');
+          if (!noteEl) {
+            clearFocus();
+            scheduleRandomNext(1200);
+            return;
+          }
+          const rawText = noteEl.dataset.rawText;
+          if (rawText) {
+            state.checkIns[rawText] = Date.now();
+            saveState();
+          }
+          focusNote(noteEl, 'click');
+          triggerClickVisual(noteEl);
+          playClickPress();
+        });
+      }
+
+      document.addEventListener('mouseleave', () => {
+        if (activeMode === 'hover' && !isOverlayOpen()) {
+          clearFocus();
+          scheduleRandomNext(650);
+        }
+      });
+
+      /* =======================================================================
+         11. MAIN ANIMATION LOOP (SCROLL, DIAL, SMOOTH FX DECAY, PANNING)
+         ======================================================================= */
+      let prevTime = performance.now();
+
+      function frame(now) {
+        try {
+          const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
+          prevTime = now;
+
+          if (!composing && !stamping && trackEl && rowRecords.length) {
+            // 1. Damped virtual scroll lerp
+            const prevY = scrollY;
+            scrollY += (targetScrollY - scrollY) * 0.075;
+            const dy = scrollY - prevY;
+            scrollVel = dy / dt;
+
+            // Seamless 3-block vertical wrap
+            if (blockHeight > 0) {
+              if (scrollY >= blockHeight * 2) {
+                scrollY -= blockHeight;
+                targetScrollY -= blockHeight;
+              } else if (scrollY < blockHeight) {
+                scrollY += blockHeight;
+                targetScrollY += blockHeight;
+              }
+            }
+
+            trackEl.style.transform = `translate3d(0, ${-scrollY.toFixed(2)}px, 0)`;
+
+            // 2. Always-on Mechanical Dial detent every 22px
+            const absDy = Math.abs(dy);
+            if (absDy > 0.05) {
+              dialAccum += absDy;
+              if (dialAccum >= 22) {
+                dialAccum %= 22;
+                playDialDetent(Math.abs(scrollVel) / 600);
+              }
+            }
+
+            // 3. Smooth exponential decay scroll-effect envelope
+            const speedNorm = Math.min(1, Math.abs(scrollVel) / 360);
+            if (speedNorm > 0.015) {
+              fxDir = scrollVel >= 0 ? 1 : -1;
+              fxEnergy = Math.max(fxEnergy, Math.min(1, fxEnergy + (speedNorm - fxEnergy) * 0.25));
+            } else {
+              // Organic ~1.4s exponential melt back to rest
+              fxEnergy *= Math.exp(-dt * 2.6);
+              if (fxEnergy < 0.002) fxEnergy = 0;
+            }
+            fxPhase += dt * (1.8 + fxEnergy * 4.5) * fxDir;
+
+            // 4. Unified Oversized Note Slow Panning (115 px/sec)
+            if (panState.active && panState.rowRec) {
+              const rec = panState.rowRec;
+              if (panState.phase === 'align') {
+                if (Math.abs(rec.curX - panState.startX) < 1.5) {
+                  rec.curX = panState.startX;
+                  panState.phase = 'waitStart';
+                  panState.timer = 0;
+                }
+              } else if (panState.phase === 'waitStart') {
+                panState.timer += dt;
+                if (panState.timer >= 0.85) {
+                  panState.phase = 'panRight';
+                }
+              } else if (panState.phase === 'panRight') {
+                rec.targetX = Math.max(panState.endX, rec.targetX - 115 * dt);
+                rec.curX += (rec.targetX - rec.curX) * 0.22;
+                if (Math.abs(rec.curX - panState.endX) < 1.5) {
+                  rec.curX = panState.endX;
+                  rec.targetX = panState.endX;
+                  panState.phase = 'waitEnd';
+                  panState.timer = 0;
+                }
+              } else if (panState.phase === 'waitEnd') {
+                panState.timer += dt;
+                if (activeMode === 'random' && panState.timer >= 1.6) {
+                  panState.active = false;
+                  pickRandomVisibleNote(true);
+                } else if (activeMode === 'click' && panState.timer >= 1.8) {
+                  panState.active = false;
+                  pickRandomVisibleNote(true);
+                } else if (activeMode === 'hover' && panState.timer >= 1.2) {
+                  panState.phase = 'panLeft';
+                }
+              } else if (panState.phase === 'panLeft') {
+                rec.targetX = Math.min(panState.startX, rec.targetX + 115 * dt);
+                rec.curX += (rec.targetX - rec.curX) * 0.22;
+                if (Math.abs(rec.curX - panState.startX) < 1.5) {
+                  rec.curX = panState.startX;
+                  rec.targetX = panState.startX;
+                  panState.phase = 'waitStart';
+                  panState.timer = 0;
+                }
+              }
+            }
+
+            // 5. Row horizontal glides + per-word scroll effects (culled to viewport)
+            const vh = window.innerHeight;
+            const fxId = (FX_MODES[state.fxIdx] || FX_MODES[0]).id;
+            const isEmojiFont = (FONTS[state.fontIdx] || FONTS[0]).id === 'emoji';
+            const applyFx = fxId !== 'none' && fxEnergy > 0.002;
+
+            for (let i = 0; i < rowRecords.length; i++) {
+              const rec = rowRecords[i];
+              // Smooth horizontal glide for non-panning rows
+              if (!panState.active || panState.rowRec !== rec || panState.phase === 'align') {
+                const dx = rec.targetX - rec.curX;
+                if (Math.abs(dx) > 0.15) {
+                  rec.curX += dx * 0.12;
+                } else {
+                  rec.curX = rec.targetX;
+                }
+              }
+              rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 0, 0)`;
+
+              const r = rec.el.getBoundingClientRect();
+              const isVisible = r.bottom >= -90 && r.top <= vh + 90;
+
+              if (applyFx && isVisible) {
+                rec.hadFx = true;
+                const rowNorm = Math.max(0, Math.min(1, (r.top + r.height * 0.5) / vh));
+                const words = rec.words;
+                for (let w = 0; w < words.length; w++) {
+                  const wordEl = words[w];
+                  const isFocusedWord = activeNote && activeNote.contains(wordEl);
+                  let tx = 0, ty = 0, sk = 0, rot = 0, gradT = 0.5;
+
+                  if (fxId === 'ribbon') {
+                    const wave = Math.sin(w * 0.55 + i * 0.4 + fxPhase);
+                    ty = wave * 11 * fxEnergy;
+                    rot = wave * 2.4 * fxEnergy;
+                    sk = Math.cos(w * 0.45 + fxPhase) * 6 * fxEnergy * fxDir;
+                    gradT = (wave + 1) * 0.5;
+                  } else if (fxId === 'cascade') {
+                    const diag = Math.sin((w * 0.35 + rowNorm * 4.2) - fxPhase * 0.9);
+                    ty = diag * 13 * fxEnergy * fxDir;
+                    tx = Math.cos(w * 0.25 + i * 0.3) * 5 * fxEnergy;
+                    sk = -8 * fxEnergy * fxDir;
+                    gradT = (diag + 1) * 0.5;
+                  }
+
+                  wordEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) skewX(${sk.toFixed(1)}deg) rotate(${rot.toFixed(1)}deg)`;
+
+                  if (!isFocusedWord && !isEmojiFont) {
+                    const gRgb = sampleGradRgb(activeGradRgb, gradT);
+                    const cr = Math.round(activeDimRgb[0] + (gRgb[0] - activeDimRgb[0]) * fxEnergy);
+                    const cg = Math.round(activeDimRgb[1] + (gRgb[1] - activeDimRgb[1]) * fxEnergy);
+                    const cb = Math.round(activeDimRgb[2] + (gRgb[2] - activeDimRgb[2]) * fxEnergy);
+                    wordEl.style.color = `rgb(${cr},${cg},${cb})`;
+                  } else {
+                    wordEl.style.color = '';
+                  }
+                }
+              } else if (rec.hadFx) {
+                rec.hadFx = false;
+                const words = rec.words;
+                for (let w = 0; w < words.length; w++) {
+                  words[w].style.transform = '';
+                  words[w].style.color = '';
+                }
+              }
+            }
+          }
+        } catch (e) {
+          // Never allow rAF loop to crash
+        }
+        requestAnimationFrame(frame);
+      }
+
+      /* =======================================================================
+         12. TOP-RIGHT CONTROLS & IN-WALL PARTING INLINE COMPOSER
+         ======================================================================= */
+      if (btnTheme) {
+        btnTheme.addEventListener('click', () => {
+          state.themeIdx = (state.themeIdx + 1) % THEMES.length;
+          saveState();
+          applyTheme();
+          popButton(btnTheme);
+          playClickPress();
+          showWhisper(THEMES[state.themeIdx].name);
+        });
+      }
+
+      if (btnFx) {
+        btnFx.addEventListener('click', () => {
+          state.fxIdx = (state.fxIdx + 1) % FX_MODES.length;
+          saveState();
+          applyFxIcon();
+          popButton(btnFx);
+          playClickPress();
+          showWhisper('FX · ' + FX_MODES[state.fxIdx].name);
+        });
+      }
+
+      if (btnFont) {
+        btnFont.addEventListener('click', () => {
+          state.fontIdx = (state.fontIdx + 1) % FONTS.length;
+          saveState();
+          applyFontClass();
+          buildWall();
+          popButton(btnFont);
+          playClickPress();
+          // Intentionally NO bottom-left font whisper toast
+        });
+      }
+
+      // In-Wall Parting Composer state
+      const partState = {
+        centerRowIdx: -1,
+        leftNotes: [],
+        rightNotes: [],
+        leftMaxRight: 0,
+        rightMinLeft: 0
+      };
+
+      function updatePartGap() {
+        if (!composing || partState.centerRowIdx < 0 || !inlineComposer || !inlineMirror) return;
+        const vw = window.innerWidth;
+        const val = inlineComposer.value;
+        inlineMirror.textContent = val || '';
+        const measured = val ? inlineMirror.getBoundingClientRect().width : 0;
+        const maxGap = vw * 0.86;
+        const gapWidth = Math.min(maxGap, Math.max(110, measured + 44));
+
+        inlineComposer.style.width = `${Math.round(gapWidth)}px`;
+
+        const halfGap = gapWidth / 2;
+        const desiredLeftEdge = vw / 2 - halfGap;
+        const desiredRightEdge = vw / 2 + halfGap;
+
+        const pushLeft = partState.leftNotes.length
+          ? Math.max(0, partState.leftMaxRight - desiredLeftEdge)
+          : 0;
+        const pushRight = partState.rightNotes.length
+          ? Math.max(0, desiredRightEdge - partState.rightMinLeft)
+          : 0;
+
+        for (let i = 0; i < partState.leftNotes.length; i++) {
+          partState.leftNotes[i].style.transform = `translate3d(${(-pushLeft).toFixed(1)}px, 0, 0)`;
+        }
+        for (let i = 0; i < partState.rightNotes.length; i++) {
+          partState.rightNotes[i].style.transform = `translate3d(${pushRight.toFixed(1)}px, 0, 0)`;
+        }
+      }
+
+      function openComposer() {
+        if (composing || !rowRecords.length || !inlineComposer) return;
+        closeManager();
+        clearFocus();
+
+        // Immediately settle any active scrolling, velocity, and per-word FX
+        // so the parting transition always finishes cleanly
+        targetScrollY = scrollY;
+        scrollVel = 0;
+        fxEnergy = 0;
+        for (let i = 0; i < rowRecords.length; i++) {
+          const rec = rowRecords[i];
+          rec.curX = rec.targetX = rec.curX;
+          rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 0, 0)`;
+          if (rec.hadFx) {
+            rec.hadFx = false;
+            const words = rec.words;
+            for (let w = 0; w < words.length; w++) {
+              words[w].style.transform = '';
+              words[w].style.color = '';
+            }
+          }
+        }
+
+        composing = true;
+        if (btnAdd) btnAdd.classList.add('composing');
+
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const midY = vh / 2;
+
+        // Find row closest to vertical center
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        let centerRect = null;
+        for (let i = 0; i < rowRecords.length; i++) {
+          const r = rowRecords[i].el.getBoundingClientRect();
+          const rowMid = (r.top + r.bottom) / 2;
+          const dist = Math.abs(rowMid - midY);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = i;
+            centerRect = r;
+          }
+        }
+
+        partState.centerRowIdx = bestIdx;
+        partState.leftNotes = [];
+        partState.rightNotes = [];
+        partState.leftMaxRight = -Infinity;
+        partState.rightMinLeft = Infinity;
+
+        // Part rows above (-16px) and below (+16px)
+        for (let i = 0; i < rowRecords.length; i++) {
+          const rec = rowRecords[i];
+          rec.el.classList.add('parting-row');
+          if (i < bestIdx) {
+            rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, -16px, 0)`;
+          } else if (i > bestIdx) {
+            rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 16px, 0)`;
+          } else {
+            rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 0, 0)`;
+          }
+        }
+
+        // Split center row's notes into left and right groups
+        const centerRec = rowRecords[bestIdx];
+        partState.insertBeforeNote = null;
+        for (let j = 0; j < centerRec.notes.length; j++) {
+          const noteEl = centerRec.notes[j];
+          const nr = noteEl.getBoundingClientRect();
+          const noteCenter = (nr.left + nr.right) / 2;
+          noteEl.classList.add('part-split');
+          if (noteCenter < vw / 2) {
+            partState.leftNotes.push(noteEl);
+            if (nr.right > partState.leftMaxRight) partState.leftMaxRight = nr.right;
+          } else {
+            if (!partState.insertBeforeNote) partState.insertBeforeNote = noteEl;
+            partState.rightNotes.push(noteEl);
+            if (nr.left < partState.rightMinLeft) partState.rightMinLeft = nr.left;
+          }
+        }
+
+        const inputTop = centerRect ? (centerRect.top + centerRect.bottom) / 2 : midY;
+        inlineComposer.style.top = `${inputTop.toFixed(1)}px`;
+        inlineComposer.value = '';
+        inlineComposer.classList.add('open');
+
+        requestAnimationFrame(() => {
+          updatePartGap();
+          inlineComposer.focus();
+        });
+      }
+
+      function closeComposer(skipResume) {
+        if (!composing) return;
+        composing = false;
+        if (btnAdd) btnAdd.classList.remove('composing');
+        if (inlineComposer) {
+          inlineComposer.classList.remove('open');
+          inlineComposer.blur();
+        }
+
+        // Slide parted rows & notes cleanly back together
+        for (let i = 0; i < rowRecords.length; i++) {
+          const rec = rowRecords[i];
+          rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 0, 0)`;
+        }
+        for (let i = 0; i < partState.leftNotes.length; i++) {
+          partState.leftNotes[i].style.transform = '';
+        }
+        for (let i = 0; i < partState.rightNotes.length; i++) {
+          partState.rightNotes[i].style.transform = '';
+        }
+
+        setTimeout(() => {
+          if (composing) return;
+          for (let i = 0; i < rowRecords.length; i++) {
+            rowRecords[i].el.classList.remove('parting-row');
+          }
+          for (let i = 0; i < partState.leftNotes.length; i++) {
+            partState.leftNotes[i].classList.remove('part-split');
+          }
+          for (let i = 0; i < partState.rightNotes.length; i++) {
+            partState.rightNotes[i].classList.remove('part-split');
+          }
+          if (!skipResume && !activeNote) scheduleRandomNext(900);
+        }, 540);
+      }
+
+      if (btnAdd) {
+        btnAdd.addEventListener('click', () => {
+          playClickPress();
+          if (composing) closeComposer(false);
+          else openComposer();
+        });
+      }
+
+      window.addEventListener('pointerdown', e => {
+        if (!composing) return;
+        if (e.target === inlineComposer || e.target.closest('#btn-add, #controls')) return;
+        closeComposer(false);
+      });
+
+      if (inlineComposer) {
+        inlineComposer.addEventListener('input', () => {
+          playKeyTick();
+          updatePartGap();
+        });
+
+        inlineComposer.addEventListener('keydown', e => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            closeComposer(false);
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            const raw = inlineComposer.value.trim();
+            if (!raw) { closeComposer(false); return; }
+            const { text, censored } = censorText(raw);
+            if (!text) { closeComposer(false); return; }
+
+            // Begin choreographed "adding it to the wall" lock-in animation (~920ms)
+            composing = false;
+            stamping = true;
+            if (btnAdd) btnAdd.classList.remove('composing');
+            inlineComposer.classList.remove('open');
+            inlineComposer.blur();
+            playLockInSound();
+
+            const theme = THEMES[state.themeIdx] || THEMES[0];
+            const fontId = (FONTS[state.fontIdx] || FONTS[0]).id;
+            const displayStr = transformForFont(text, fontId);
+
+            if (stampPreview) {
+              stampPreview.innerHTML = '';
+              stampPreview.style.top = inlineComposer.style.top;
+              stampPreview.style.color = fontId === 'emoji' ? '' : theme.checkedFocus;
+              const tokens = displayStr.split(' ');
+              tokens.forEach((tok, idx) => {
+                const sp = document.createElement('span');
+                sp.className = 'stamp-word';
+                sp.textContent = idx < tokens.length - 1 ? tok + ' ' : tok;
+                sp.style.setProperty('--stamp-delay', `${idx * 30}ms`);
+                stampPreview.appendChild(sp);
+              });
+              stampPreview.classList.add('active');
+            }
+
+            // Glide the split left/right halves inward to hug the new note tightly
+            // and close the parted rows above/below back to 0px
+            const vw = window.innerWidth;
+            inlineMirror.textContent = displayStr;
+            const tightWidth = Math.min(vw * 0.86, Math.max(40, inlineMirror.getBoundingClientRect().width + 24));
+            const halfTight = tightWidth / 2;
+            const hugLeftEdge = vw / 2 - halfTight;
+            const hugRightEdge = vw / 2 + halfTight;
+            const hugPushLeft = partState.leftNotes.length
+              ? Math.max(0, partState.leftMaxRight - hugLeftEdge)
+              : 0;
+            const hugPushRight = partState.rightNotes.length
+              ? Math.max(0, hugRightEdge - partState.rightMinLeft)
+              : 0;
+
+            requestAnimationFrame(() => {
+              for (let i = 0; i < rowRecords.length; i++) {
+                const rec = rowRecords[i];
+                rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 0, 0)`;
+              }
+              for (let i = 0; i < partState.leftNotes.length; i++) {
+                partState.leftNotes[i].style.transform = `translate3d(${(-hugPushLeft).toFixed(1)}px, 0, 0)`;
+              }
+              for (let i = 0; i < partState.rightNotes.length; i++) {
+                partState.rightNotes[i].style.transform = `translate3d(${hugPushRight.toFixed(1)}px, 0, 0)`;
+              }
+            });
+
+            setTimeout(() => {
+              state.notes.unshift(text);
+              state.checkIns[text] = Date.now();
+              saveState();
+
+              // Gracefully insert the new note right into the parted center row
+              // and compensate row X so neighboring notes NEVER jump or teleport
+              const centerRec = rowRecords[partState.centerRowIdx];
+              let addedNoteEl = null;
+
+              if (centerRec && centerRec.el) {
+                // 1. Capture the exact on-screen position of an anchor neighbor before insertion
+                const anchorEl = partState.insertBeforeNote || partState.leftNotes[partState.leftNotes.length - 1] || null;
+                const beforeAnchorLeft = anchorEl ? anchorEl.getBoundingClientRect().left : null;
+
+                // 2. Build the new note element
+                const noteEl = document.createElement('span');
+                noteEl.className = 'note focused';
+                noteEl.dataset.rawText = text;
+                noteEl._rowRec = centerRec;
+
+                const tokens = displayStr.split(' ');
+                for (let w = 0; w < tokens.length; w++) {
+                  const wordSpan = document.createElement('span');
+                  wordSpan.className = 'w';
+                  wordSpan.textContent = w < tokens.length - 1 ? tokens[w] + ' ' : tokens[w];
+                  noteEl.appendChild(wordSpan);
+                  centerRec.words.push(wordSpan);
+                }
+
+                // 3. Insert into the center row DOM
+                if (partState.insertBeforeNote && partState.insertBeforeNote.parentNode === centerRec.el) {
+                  centerRec.el.insertBefore(noteEl, partState.insertBeforeNote);
+                  const idx = centerRec.notes.indexOf(partState.insertBeforeNote);
+                  if (idx !== -1) centerRec.notes.splice(idx, 0, noteEl);
+                  else centerRec.notes.push(noteEl);
+                } else {
+                  centerRec.el.appendChild(noteEl);
+                  centerRec.notes.push(noteEl);
+                }
+
+                // 4. Clear temporary split transforms immediately (with transition disabled for 1 frame)
+                for (let i = 0; i < partState.leftNotes.length; i++) {
+                  partState.leftNotes[i].classList.remove('part-split');
+                  partState.leftNotes[i].style.transform = '';
+                }
+                for (let i = 0; i < partState.rightNotes.length; i++) {
+                  partState.rightNotes[i].classList.remove('part-split');
+                  partState.rightNotes[i].style.transform = '';
+                }
+
+                // 5. Measure how far the anchor shifted after insertion & compensate row X instantly
+                //    so everything stays visually locked in place with zero jump
+                if (anchorEl && beforeAnchorLeft !== null) {
+                  const afterAnchorLeft = anchorEl.getBoundingClientRect().left;
+                  const shift = beforeAnchorLeft - afterAnchorLeft;
+                  centerRec.curX += shift;
+                  centerRec.targetX = centerRec.curX;
+                }
+
+                for (let i = 0; i < rowRecords.length; i++) {
+                  rowRecords[i].el.classList.remove('parting-row');
+                  rowRecords[i].el.style.transform = `translate3d(${rowRecords[i].curX.toFixed(2)}px, 0, 0)`;
+                }
+
+                addedNoteEl = noteEl;
+              } else {
+                buildWall();
+              }
+
+              if (stampPreview) {
+                stampPreview.classList.remove('active');
+                stampPreview.innerHTML = '';
+              }
+              stamping = false;
+
+              if (addedNoteEl) {
+                focusNote(addedNoteEl, 'click');
+                triggerClickVisual(addedNoteEl);
+              }
+              if (censored) showWhisper('censored & added');
+            }, 920);
+          }
+        });
+      }
+
+      /* =======================================================================
+         13. HIDDEN NOTE MANAGER (Shift + E ONLY)
+         ======================================================================= */
+      function renderManagerList() {
+        if (!mgrList || !mgrCount) return;
+        const q = (mgrFilter ? mgrFilter.value : '').trim().toLowerCase();
+        mgrCount.textContent = String(state.notes.length);
+        mgrList.innerHTML = '';
+
+        for (let i = 0; i < state.notes.length; i++) {
+          const noteText = state.notes[i];
+          if (q && !noteText.toLowerCase().includes(q)) continue;
+
+          const item = document.createElement('div');
+          item.className = 'mgr-item';
+
+          const inp = document.createElement('input');
+          inp.type = 'text';
+          inp.maxLength = 120;
+          inp.value = noteText;
+          inp.addEventListener('change', () => {
+            const { text } = censorText(inp.value);
+            if (text) {
+              state.notes[i] = text;
+              inp.value = text;
+              saveState();
+              buildWall();
+            } else {
+              inp.value = state.notes[i];
+            }
+          });
+
+          const del = document.createElement('button');
+          del.className = 'mgr-del';
+          del.textContent = '×';
+          del.title = 'Delete note';
+          del.addEventListener('click', () => {
+            state.notes.splice(i, 1);
+            if (!state.notes.length) state.notes = DEFAULT_NOTES.slice();
+            saveState();
+            renderManagerList();
+            buildWall();
+          });
+
+          item.appendChild(inp);
+          item.appendChild(del);
+          mgrList.appendChild(item);
+        }
+      }
+
+      function openManager() {
+        if (!managerBackdrop) return;
+        closeComposer(true);
+        clearFocus();
+        renderManagerList();
+        managerBackdrop.classList.add('open');
+      }
+
+      function closeManager() {
+        if (!managerBackdrop || !managerBackdrop.classList.contains('open')) return;
+        managerBackdrop.classList.remove('open');
+        scheduleRandomNext(800);
+      }
+
+      if (mgrClose) mgrClose.addEventListener('click', closeManager);
+      if (managerBackdrop) {
+        managerBackdrop.addEventListener('click', e => {
+          if (e.target === managerBackdrop) closeManager();
+        });
+      }
+      if (mgrFilter) mgrFilter.addEventListener('input', renderManagerList);
+
+      if (mgrQuickAdd) {
+        mgrQuickAdd.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            const { text } = censorText(mgrQuickAdd.value);
+            if (!text) return;
+            state.notes.unshift(text);
+            state.checkIns[text] = Date.now();
+            mgrQuickAdd.value = '';
+            saveState();
+            renderManagerList();
+            buildWall();
+          }
+        });
+      }
+
+      if (mgrExport) {
+        mgrExport.addEventListener('click', () => {
+          try {
+            const blob = new Blob([JSON.stringify({ notes: state.notes }, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'notes-2027.json';
+            a.click();
+            URL.revokeObjectURL(url);
+          } catch (e) {}
+        });
+      }
+
+      if (mgrImport && mgrFile) {
+        mgrImport.addEventListener('click', () => mgrFile.click());
+        mgrFile.addEventListener('change', () => {
+          const file = mgrFile.files && mgrFile.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(String(reader.result || ''));
+              const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.notes) ? parsed.notes : null);
+              if (arr && arr.length) {
+                const cleaned = arr
+                  .map(n => censorText(typeof n === 'string' ? n : (n && n.text) || '').text)
+                  .filter(Boolean);
+                if (cleaned.length) {
+                  state.notes = cleaned;
+                  saveState();
+                  renderManagerList();
+                  buildWall();
+                }
+              }
+            } catch (e) {}
+            mgrFile.value = '';
+          };
+          reader.readAsText(file);
+        });
+      }
+
+      if (mgrReset) {
+        mgrReset.addEventListener('click', () => {
+          state.notes = DEFAULT_NOTES.slice();
+          state.checkIns = {};
+          saveState();
+          renderManagerList();
+          buildWall();
+        });
+      }
+
+      // Global keyboard shortcuts (Shift + E for manager, Escape to close)
+      window.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          if (managerBackdrop && managerBackdrop.classList.contains('open')) closeManager();
+          if (composing) closeComposer(false);
+          return;
+        }
+        const tag = document.activeElement && document.activeElement.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (e.shiftKey && (e.key === 'E' || e.key === 'e')) {
+          e.preventDefault();
+          if (managerBackdrop && managerBackdrop.classList.contains('open')) closeManager();
+          else openManager();
+        }
+      });
+
+      /* =======================================================================
+         14. RESIZE & INITIAL BOOT
+         ======================================================================= */
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          if (composing) closeComposer(true);
+          buildWall();
+        }, 180);
+      });
+
+      function init() {
+        applyTheme();
+        applyFxIcon();
+        applyFontClass();
+        buildWall();
+        setInterval(applyCheckInColors, 60000);
+        requestAnimationFrame(frame);
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
