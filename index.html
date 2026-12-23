@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>2027</title>
+  <meta name="color-scheme" content="only dark" />
+  <meta name="darkreader-lock" />
   <style>
     /* =========================================================================
        1. BASE RESET & THEME TOKENS
@@ -16,6 +18,7 @@
     }
 
     :root {
+      color-scheme: only dark;
       --bg: #0A0A0A;
       --ink-focus: #E8FF2A;
       --ink-dim: #2B2E12;
@@ -45,6 +48,12 @@
       -webkit-user-select: none;
       touch-action: none;
       transition: background-color 0.35s ease;
+    }
+
+    input, textarea {
+      user-select: text;
+      -webkit-user-select: text;
+      touch-action: manipulation;
     }
 
     /* Font mode modifiers */
@@ -553,7 +562,7 @@
   <button id="btn-add" aria-label="Add note" title="Add note">+</button>
 
   <!-- In-Wall Parting Inline Composer (Transparent, Borderless, No Placeholder) -->
-  <input id="inline-composer" type="text" maxlength="120" autocomplete="off" spellcheck="false" aria-label="Type a new 2027 note" />
+  <input id="inline-composer" type="text" maxlength="120" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Type a new 2027 note" />
   <span id="inline-mirror" aria-hidden="true"></span>
   <div id="stamp-preview" aria-hidden="true"></div>
 
@@ -610,12 +619,14 @@
         return DEFAULT_API_BASE;
       })();
       const ADMIN_SESSION_KEY = 'v2027_admin_token';
+      const AUTHOR_KEY_STORAGE = 'v2027_author_key';
       const WALL_POLL_MS = 30000;
 
       const THEMES = [
         {
           id: 'void-acid',
           name: 'Void Acid',
+          colorScheme: 'only dark',
           bg: '#0A0A0A',
           inkFocus: '#E8FF2A',
           inkDim: '#2B2E12',
@@ -632,6 +643,7 @@
         {
           id: 'acid-field',
           name: 'Acid Field',
+          colorScheme: 'only light',
           bg: '#E8FF2A',
           inkFocus: '#0A0A0A',
           inkDim: '#A8B81E',
@@ -648,6 +660,7 @@
         {
           id: 'cobalt-acid',
           name: 'Cobalt Acid',
+          colorScheme: 'only dark',
           bg: '#0A1AFF',
           inkFocus: '#E8FF2A',
           inkDim: '#2E42FF',
@@ -664,6 +677,7 @@
         {
           id: 'chalk-cobalt',
           name: 'Chalk Cobalt',
+          colorScheme: 'only light',
           bg: '#F4F3EE',
           inkFocus: '#0A1AFF',
           inkDim: '#C8C7C0',
@@ -915,6 +929,26 @@
         } catch (e) {}
       }
 
+      function getOrCreateAuthorKey() {
+        const existing = (safeGetItem(AUTHOR_KEY_STORAGE) || '').trim();
+        if (/^[A-Za-z0-9_-]{16,128}$/.test(existing)) return existing;
+        let generated = '';
+        try {
+          if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+            const bytes = new Uint8Array(32);
+            window.crypto.getRandomValues(bytes);
+            generated = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+          }
+        } catch (e) {}
+        if (!generated) {
+          generated = 'fallback_' + Date.now().toString(16) + '_' + Math.random().toString(16).slice(2);
+        }
+        safeSetItem(AUTHOR_KEY_STORAGE, generated);
+        return generated;
+      }
+
+      const authorKey = getOrCreateAuthorKey();
+
       function loadState() {
         const keys = [STORAGE_KEY, ...LEGACY_KEYS];
         for (let i = 0; i < keys.length; i++) {
@@ -928,12 +962,13 @@
                 .filter(Boolean);
               if (cleaned.length) {
                 const checkIns = (parsed.checkIns && typeof parsed.checkIns === 'object') ? parsed.checkIns : {};
+                const ownedSet = new Set(Array.isArray(parsed.ownedNotes) ? parsed.ownedNotes : []);
                 return {
                   themeIdx: Number.isInteger(parsed.themeIdx) ? ((parsed.themeIdx % THEMES.length) + THEMES.length) % THEMES.length : 0,
                   fxIdx: Number.isInteger(parsed.fxIdx) ? ((parsed.fxIdx % FX_MODES.length) + FX_MODES.length) % FX_MODES.length : 0,
                   fontIdx: Number.isInteger(parsed.fontIdx) ? ((parsed.fontIdx % FONTS.length) + FONTS.length) % FONTS.length : 0,
                   notes: cleaned,
-                  noteItems: cleaned.map(text => ({ id: null, text })),
+                  noteItems: cleaned.map(text => ({ id: null, text, canCheckIn: ownedSet.has(text) })),
                   checkIns
                 };
               }
@@ -946,7 +981,7 @@
           fxIdx: 0,
           fontIdx: 0,
           notes: defaults,
-          noteItems: defaults.map(text => ({ id: null, text })),
+          noteItems: defaults.map(text => ({ id: null, text, canCheckIn: false })),
           checkIns: {}
         };
       }
@@ -960,11 +995,15 @@
 
       function saveState() {
         try {
+          const ownedNotes = Array.isArray(state.noteItems)
+            ? state.noteItems.filter(item => item && item.canCheckIn).map(item => item.text)
+            : [];
           safeSetItem(STORAGE_KEY, JSON.stringify({
             themeIdx: state.themeIdx,
             fxIdx: state.fxIdx,
             fontIdx: state.fontIdx,
             notes: state.notes,
+            ownedNotes,
             checkIns: state.checkIns
           }));
         } catch (e) {}
@@ -976,9 +1015,18 @@
         return found && Number.isSafeInteger(found.id) && found.id > 0 ? found.id : null;
       }
 
+      function canCheckInNote(text) {
+        if (!Array.isArray(state.noteItems)) return false;
+        const found = state.noteItems.find(item => item && item.text === text);
+        return Boolean(found && found.canCheckIn === true);
+      }
+
       async function apiRequest(path, options) {
         const opts = options || {};
         const headers = Object.assign({}, opts.headers || {});
+        if (authorKey && !headers['X-Author-Key']) {
+          headers['X-Author-Key'] = authorKey;
+        }
         if (opts.body !== undefined && !headers['Content-Type']) {
           headers['Content-Type'] = 'application/json';
         }
@@ -1392,6 +1440,10 @@
       function applyTheme() {
         const t = THEMES[state.themeIdx] || THEMES[0];
         const root = document.documentElement.style;
+        const scheme = t.colorScheme || 'only dark';
+        root.colorScheme = scheme;
+        const schemeMeta = document.querySelector('meta[name="color-scheme"]');
+        if (schemeMeta) schemeMeta.setAttribute('content', scheme);
         root.setProperty('--bg', t.bg);
         root.setProperty('--ink-focus', t.inkFocus);
         root.setProperty('--ink-dim', t.inkDim);
@@ -1750,14 +1802,24 @@
             return;
           }
           const rawText = noteEl.dataset.rawText;
-          if (rawText) {
+          if (rawText && canCheckInNote(rawText)) {
             const now = Date.now();
             state.checkIns[rawText] = now;
             localPendingCheckIns[rawText] = now;
             saveState();
             const noteId = findNoteIdByText(rawText);
             const payload = noteId ? { id: noteId, text: rawText } : { text: rawText };
-            apiRequest('/api/checkins', { method: 'POST', body: payload }).catch(() => {});
+            apiRequest('/api/checkins', { method: 'POST', body: payload }).then(res => {
+              if (res && res.status === 403) {
+                delete localPendingCheckIns[rawText];
+                const item = Array.isArray(state.noteItems)
+                  ? state.noteItems.find(entry => entry && entry.text === rawText)
+                  : null;
+                if (item) item.canCheckIn = false;
+                saveState();
+                syncWallFromServer();
+              }
+            }).catch(() => {});
           }
           focusNote(noteEl, 'click');
           triggerClickVisual(noteEl);
@@ -2106,11 +2168,40 @@
         inlineComposer.style.top = `${inputTop.toFixed(1)}px`;
         inlineComposer.value = '';
         inlineComposer.classList.add('open');
+        updatePartGap();
+        try {
+          inlineComposer.focus({ preventScroll: true });
+        } catch (e) {
+          inlineComposer.focus();
+        }
 
         requestAnimationFrame(() => {
           updatePartGap();
-          inlineComposer.focus();
+          recenterComposerForKeyboard();
         });
+      }
+
+      function recenterComposerForKeyboard() {
+        if (!composing || partState.centerRowIdx < 0 || !inlineComposer || !trackEl) return;
+        const centerRec = rowRecords[partState.centerRowIdx];
+        if (!centerRec || !centerRec.el) return;
+        const vv = window.visualViewport;
+        const visibleH = vv ? vv.height : window.innerHeight;
+        const offsetTop = vv ? vv.offsetTop : 0;
+        const r = centerRec.el.getBoundingClientRect();
+        const currentMid = (r.top + r.bottom) / 2;
+        const desiredMid = offsetTop + visibleH * 0.48;
+
+        if (r.bottom > offsetTop + visibleH - 28 || r.top < offsetTop + 28) {
+          const shift = currentMid - desiredMid;
+          scrollY += shift;
+          targetScrollY = scrollY;
+          trackEl.style.transform = `translate3d(0, ${-scrollY.toFixed(2)}px, 0)`;
+          const r2 = centerRec.el.getBoundingClientRect();
+          inlineComposer.style.top = `${((r2.top + r2.bottom) / 2).toFixed(1)}px`;
+        } else {
+          inlineComposer.style.top = `${currentMid.toFixed(1)}px`;
+        }
       }
 
       function closeComposer(skipResume) {
@@ -2145,6 +2236,8 @@
           for (let i = 0; i < partState.rightNotes.length; i++) {
             partState.rightNotes[i].classList.remove('part-split');
           }
+          lastViewportW = window.innerWidth;
+          lastViewportH = window.innerHeight;
           if (!skipResume && !activeNote) {
             if (!flushPendingWallRebuild()) scheduleRandomNext(900);
           }
@@ -2175,7 +2268,7 @@
           if (e.key === 'Escape') {
             e.preventDefault();
             closeComposer(false);
-          } else if (e.key === 'Enter') {
+          } else if (e.key === 'Enter' || e.keyCode === 13) {
             e.preventDefault();
             const raw = inlineComposer.value.trim();
             if (!raw) { closeComposer(false); return; }
@@ -2246,12 +2339,15 @@
             setTimeout(() => {
               const now = Date.now();
               const alreadyExists = state.notes.includes(text);
+              const ownsExisting = alreadyExists && canCheckInNote(text);
               if (!alreadyExists) {
                 state.notes.unshift(text);
-                state.noteItems.unshift({ id: null, text });
+                state.noteItems.unshift({ id: null, text, canCheckIn: true });
               }
-              state.checkIns[text] = now;
-              localPendingCheckIns[text] = now;
+              if (!alreadyExists || ownsExisting) {
+                state.checkIns[text] = now;
+                localPendingCheckIns[text] = now;
+              }
               saveState();
 
               // Gracefully insert the new note right into the parted center row
@@ -2324,6 +2420,8 @@
                 stampPreview.innerHTML = '';
               }
               stamping = false;
+              lastViewportW = window.innerWidth;
+              lastViewportH = window.innerHeight;
 
               if (addedNoteEl) {
                 focusNote(addedNoteEl, 'click');
@@ -2338,15 +2436,29 @@
                   if (existingItem) {
                     existingItem.id = serverNote.id;
                     existingItem.text = serverNote.text;
+                    existingItem.canCheckIn = Boolean(serverNote.canCheckIn);
                   } else {
-                    state.noteItems.unshift({ id: serverNote.id, text: serverNote.text });
+                    state.noteItems.unshift({
+                      id: serverNote.id,
+                      text: serverNote.text,
+                      canCheckIn: Boolean(serverNote.canCheckIn)
+                    });
                   }
                   if (!state.notes.includes(serverNote.text)) {
                     const idx = state.notes.indexOf(text);
                     if (idx !== -1) state.notes[idx] = serverNote.text;
                     else state.notes.unshift(serverNote.text);
                   }
-                  if (serverNote.lastCheckedInAt) {
+                  if (res.data.existed && !serverNote.canCheckIn) {
+                    delete localPendingCheckIns[text];
+                    delete localPendingCheckIns[serverNote.text];
+                    if (serverNote.lastCheckedInAt) {
+                      state.checkIns[serverNote.text] = serverNote.lastCheckedInAt;
+                    } else {
+                      delete state.checkIns[serverNote.text];
+                    }
+                    applyCheckInColors();
+                  } else if (serverNote.lastCheckedInAt) {
                     state.checkIns[serverNote.text] = serverNote.lastCheckedInAt;
                     localPendingCheckIns[serverNote.text] = Date.now();
                   }
@@ -2398,7 +2510,8 @@
           const text = entry.text;
           nextItems.push({
             id: Number.isSafeInteger(entry.id) && entry.id > 0 ? entry.id : null,
-            text
+            text,
+            canCheckIn: Boolean(entry.canCheckIn)
           });
           nextNotes.push(text);
           if (entry.lastCheckedInAt && Number.isFinite(entry.lastCheckedInAt)) {
@@ -2594,7 +2707,7 @@
               const updated = res.data.note;
               const prevText = state.notes[i];
               state.notes[i] = updated.text;
-              state.noteItems[i] = { id: updated.id, text: updated.text };
+              state.noteItems[i] = { id: updated.id, text: updated.text, canCheckIn: Boolean(updated.canCheckIn) };
               if (updated.lastCheckedInAt) {
                 state.checkIns[updated.text] = updated.lastCheckedInAt;
               } else if (prevText !== updated.text) {
@@ -2804,10 +2917,54 @@
          14. RESIZE & INITIAL BOOT
          ======================================================================= */
       let resizeTimer = null;
+      let lastViewportW = window.innerWidth;
+      let lastViewportH = window.innerHeight;
+      let vvRaf = 0;
+
+      function scheduleComposerRecenter() {
+        if (!composing || vvRaf) return;
+        vvRaf = requestAnimationFrame(() => {
+          vvRaf = 0;
+          if (composing) {
+            updatePartGap();
+            recenterComposerForKeyboard();
+          }
+        });
+      }
+
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', scheduleComposerRecenter);
+        window.visualViewport.addEventListener('scroll', scheduleComposerRecenter);
+      }
+
       window.addEventListener('resize', () => {
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
-          if (composing) closeComposer(true);
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          const widthChanged = Math.abs(w - lastViewportW) > 1;
+          const heightDelta = Math.abs(h - lastViewportH);
+
+          if (composing || stamping) {
+            if (widthChanged) {
+              pendingWallRebuild = true;
+              lastViewportW = w;
+              lastViewportH = h;
+            }
+            if (composing) {
+              updatePartGap();
+              recenterComposerForKeyboard();
+            }
+            return;
+          }
+
+          if (!widthChanged && heightDelta < 120) {
+            lastViewportH = h;
+            return;
+          }
+
+          lastViewportW = w;
+          lastViewportH = h;
           buildWall();
         }, 180);
       });

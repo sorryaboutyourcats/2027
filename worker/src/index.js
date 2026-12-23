@@ -8,6 +8,7 @@ const ADD_NOTE_LIMIT = 15;
 const ADD_NOTE_WINDOW_MS = 10 * 60 * 1000;
 const CHECKIN_LIMIT = 60;
 const CHECKIN_WINDOW_MS = 60 * 1000;
+const AUTHOR_KEY_RE = /^[A-Za-z0-9_-]{16,128}$/;
 
 export const DEFAULT_NOTES = [
   'keep mornings unhurried before the first screen',
@@ -106,7 +107,7 @@ export function censorText(input) {
 function getCorsHeaders(request, env) {
   const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Author-Key',
     'Access-Control-Max-Age': '86400',
   };
 
@@ -143,7 +144,7 @@ function jsonResponse(data, status, corsHeaders, extraHeaders) {
   return new Response(JSON.stringify(data), { status, headers });
 }
 
-function formatNote(now) {
+function formatNote(now, canCheckIn) {
   return (row) => ({
     id: row.id,
     text: row.text,
@@ -151,15 +152,23 @@ function formatNote(now) {
       row.last_checked_in_at && now - row.last_checked_in_at < DAY_MS
         ? row.last_checked_in_at
         : null,
+    canCheckIn: Boolean(canCheckIn),
   });
 }
 
-async function listNotes(db, now) {
+async function listNotes(db, now, requesterAuthorHash) {
   const { results } = await db
-    .prepare('SELECT id, text, last_checked_in_at FROM notes ORDER BY sort_order ASC, id DESC LIMIT ?')
+    .prepare('SELECT id, text, last_checked_in_at, author_hash FROM notes ORDER BY sort_order ASC, id DESC LIMIT ?')
     .bind(MAX_NOTES)
     .all();
-  return (results || []).map(formatNote(now));
+  const rows = results || [];
+  const out = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const owner = await isOwner(row.author_hash, requesterAuthorHash);
+    out.push(formatNote(now, owner)(row));
+  }
+  return out;
 }
 
 async function readJsonBody(request, maxBytes) {
@@ -227,6 +236,30 @@ async function timingSafeBytesEqual(a, b) {
   return timingSafeEqual(new Uint8Array(a), new Uint8Array(b));
 }
 
+async function timingSafeStringEqual(a, b) {
+  if (!a || !b || typeof a !== 'string' || typeof b !== 'string') {
+    return false;
+  }
+  const encoder = new TextEncoder();
+  const [hashA, hashB] = await Promise.all([
+    crypto.subtle.digest('SHA-256', encoder.encode(a)),
+    crypto.subtle.digest('SHA-256', encoder.encode(b)),
+  ]);
+  return timingSafeBytesEqual(hashA, hashB);
+}
+
+async function computeAuthorHash(request, env) {
+  const raw = (request.headers.get('X-Author-Key') || '').trim();
+  if (!AUTHOR_KEY_RE.test(raw)) return null;
+  const salt = env.IP_SALT || 'wall-2027-fallback-salt';
+  return sha256Hex(`author:${raw}:${salt}`);
+}
+
+async function isOwner(rowAuthorHash, requesterAuthorHash) {
+  if (!rowAuthorHash || !requesterAuthorHash) return false;
+  return timingSafeStringEqual(rowAuthorHash, requesterAuthorHash);
+}
+
 async function verifyAdmin(request, env) {
   const expected = env.ADMIN_TOKEN;
   if (!expected || typeof expected !== 'string') {
@@ -243,12 +276,7 @@ async function verifyAdmin(request, env) {
     return { ok: false, status: 401, error: 'Unauthorized' };
   }
 
-  const encoder = new TextEncoder();
-  const [providedHash, expectedHash] = await Promise.all([
-    crypto.subtle.digest('SHA-256', encoder.encode(provided)),
-    crypto.subtle.digest('SHA-256', encoder.encode(expected)),
-  ]);
-  const equal = await timingSafeBytesEqual(providedHash, expectedHash);
+  const equal = await timingSafeStringEqual(provided, expected);
   if (!equal) {
     return { ok: false, status: 401, error: 'Unauthorized' };
   }
@@ -336,7 +364,7 @@ async function seedDefaultNotes(db, now) {
     ...DEFAULT_NOTES.map((text, idx) =>
       db
         .prepare(
-          'INSERT INTO notes (text, sort_order, last_checked_in_at, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)',
+          'INSERT INTO notes (text, sort_order, last_checked_in_at, author_hash, created_at, updated_at) VALUES (?, ?, NULL, NULL, ?, ?)',
         )
         .bind(text, idx, now, now),
     ),
@@ -344,13 +372,9 @@ async function seedDefaultNotes(db, now) {
   await db.batch(statements);
 }
 
-async function upsertNote(db, text, censored, now) {
-  const existing = await db
-    .prepare('SELECT id, text, last_checked_in_at FROM notes WHERE text = ?')
-    .bind(text)
-    .first();
-
-  if (existing) {
+async function handleExistingNote(db, existing, censored, now, requesterAuthorHash) {
+  const owner = await isOwner(existing.author_hash, requesterAuthorHash);
+  if (owner) {
     await db
       .prepare('UPDATE notes SET last_checked_in_at = ?, updated_at = ? WHERE id = ?')
       .bind(now, now, existing.id)
@@ -358,11 +382,30 @@ async function upsertNote(db, text, censored, now) {
     return {
       status: 200,
       payload: {
-        note: { id: existing.id, text: existing.text, lastCheckedInAt: now },
+        note: { id: existing.id, text: existing.text, lastCheckedInAt: now, canCheckIn: true },
         censored,
         existed: true,
       },
     };
+  }
+  return {
+    status: 200,
+    payload: {
+      note: formatNote(now, false)(existing),
+      censored,
+      existed: true,
+    },
+  };
+}
+
+async function upsertNote(db, text, censored, now, requesterAuthorHash) {
+  const existing = await db
+    .prepare('SELECT id, text, last_checked_in_at, author_hash FROM notes WHERE text = ?')
+    .bind(text)
+    .first();
+
+  if (existing) {
+    return handleExistingNote(db, existing, censored, now, requesterAuthorHash);
   }
 
   const countRow = await db.prepare('SELECT COUNT(*) AS count FROM notes').first();
@@ -376,17 +419,17 @@ async function upsertNote(db, text, censored, now) {
   try {
     const inserted = await db
       .prepare(
-        `INSERT INTO notes (text, sort_order, last_checked_in_at, created_at, updated_at)
-         VALUES (?, COALESCE((SELECT MIN(sort_order) - 1 FROM notes), 0), ?, ?, ?)
-         RETURNING id, text, last_checked_in_at`,
+        `INSERT INTO notes (text, sort_order, last_checked_in_at, author_hash, created_at, updated_at)
+         VALUES (?, COALESCE((SELECT MIN(sort_order) - 1 FROM notes), 0), ?, ?, ?, ?)
+         RETURNING id, text, last_checked_in_at, author_hash`,
       )
-      .bind(text, now, now, now)
+      .bind(text, now, requesterAuthorHash, now, now)
       .first();
 
     return {
       status: 201,
       payload: {
-        note: formatNote(now)(inserted),
+        note: formatNote(now, Boolean(requesterAuthorHash))(inserted),
         censored,
         existed: false,
       },
@@ -395,22 +438,11 @@ async function upsertNote(db, text, censored, now) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.toLowerCase().includes('unique')) {
       const raceRow = await db
-        .prepare('SELECT id, text, last_checked_in_at FROM notes WHERE text = ?')
+        .prepare('SELECT id, text, last_checked_in_at, author_hash FROM notes WHERE text = ?')
         .bind(text)
         .first();
       if (raceRow) {
-        await db
-          .prepare('UPDATE notes SET last_checked_in_at = ?, updated_at = ? WHERE id = ?')
-          .bind(now, now, raceRow.id)
-          .run();
-        return {
-          status: 200,
-          payload: {
-            note: { id: raceRow.id, text: raceRow.text, lastCheckedInAt: now },
-            censored,
-            existed: true,
-          },
-        };
+        return handleExistingNote(db, raceRow, censored, now, requesterAuthorHash);
       }
     }
     throw err;
@@ -441,7 +473,8 @@ export default {
 
       if (path === '/api/wall' && method === 'GET') {
         const now = Date.now();
-        const notes = await listNotes(env.DB, now);
+        const requesterAuthorHash = await computeAuthorHash(request, env);
+        const notes = await listNotes(env.DB, now, requesterAuthorHash);
         return jsonResponse({ notes, serverTime: now }, 200, corsHeaders, {
           'Cache-Control': 'no-store',
         });
@@ -469,7 +502,8 @@ export default {
         }
 
         const now = Date.now();
-        const res = await upsertNote(env.DB, checked.text, checked.censored, now);
+        const requesterAuthorHash = await computeAuthorHash(request, env);
+        const res = await upsertNote(env.DB, checked.text, checked.censored, now, requesterAuthorHash);
         console.log(
           JSON.stringify({
             event: 'note_added',
@@ -492,42 +526,66 @@ export default {
           );
         }
 
+        const requesterAuthorHash = await computeAuthorHash(request, env);
+        if (!requesterAuthorHash) {
+          return jsonResponse(
+            { error: "Only the note's creator can check in", notOwner: true },
+            403,
+            corsHeaders,
+          );
+        }
+
         const parsed = await readJsonBody(request, MAX_BODY_BYTES);
         if (!parsed.ok) {
           return jsonResponse({ error: parsed.error }, parsed.status, corsHeaders);
         }
 
-        const now = Date.now();
         const rawId = parsed.data.id;
         const hasValidId = typeof rawId === 'number' && Number.isSafeInteger(rawId) && rawId > 0;
-        let updated = null;
+        let existing = null;
 
         if (hasValidId) {
-          updated = await env.DB.prepare(
-            'UPDATE notes SET last_checked_in_at = ?, updated_at = ? WHERE id = ? RETURNING id, text, last_checked_in_at',
+          existing = await env.DB.prepare(
+            'SELECT id, text, last_checked_in_at, author_hash FROM notes WHERE id = ?',
           )
-            .bind(now, now, rawId)
+            .bind(rawId)
             .first();
         } else if (typeof parsed.data.text === 'string') {
           const normalized = parsed.data.text.replace(/\s+/g, ' ').trim();
           if (!normalized || normalized.length > MAX_NOTE_LENGTH) {
             return jsonResponse({ error: 'Invalid note text' }, 400, corsHeaders);
           }
-          updated = await env.DB.prepare(
-            'UPDATE notes SET last_checked_in_at = ?, updated_at = ? WHERE text = ? RETURNING id, text, last_checked_in_at',
+          existing = await env.DB.prepare(
+            'SELECT id, text, last_checked_in_at, author_hash FROM notes WHERE text = ?',
           )
-            .bind(now, now, normalized)
+            .bind(normalized)
             .first();
         } else {
           return jsonResponse({ error: 'Provide a note id or text' }, 400, corsHeaders);
         }
 
-        if (!updated) {
+        if (!existing) {
           return jsonResponse({ error: 'Note not found' }, 404, corsHeaders);
         }
 
+        const owner = await isOwner(existing.author_hash, requesterAuthorHash);
+        if (!owner) {
+          return jsonResponse(
+            { error: "Only the note's creator can check in", notOwner: true },
+            403,
+            corsHeaders,
+          );
+        }
+
+        const now = Date.now();
+        const updated = await env.DB.prepare(
+          'UPDATE notes SET last_checked_in_at = ?, updated_at = ? WHERE id = ? RETURNING id, text, last_checked_in_at, author_hash',
+        )
+          .bind(now, now, existing.id)
+          .first();
+
         return jsonResponse(
-          { ok: true, note: formatNote(now)(updated), serverTime: now },
+          { ok: true, note: formatNote(now, true)(updated), serverTime: now },
           200,
           corsHeaders,
         );
@@ -558,7 +616,8 @@ export default {
         }
 
         const now = Date.now();
-        const res = await upsertNote(env.DB, checked.text, checked.censored, now);
+        const requesterAuthorHash = await computeAuthorHash(request, env);
+        const res = await upsertNote(env.DB, checked.text, checked.censored, now, requesterAuthorHash);
         console.log(
           JSON.stringify({
             event: 'admin_note_added',
@@ -593,9 +652,10 @@ export default {
         }
 
         const now = Date.now();
+        const requesterAuthorHash = await computeAuthorHash(request, env);
         try {
           const updated = await env.DB.prepare(
-            'UPDATE notes SET text = ?, updated_at = ? WHERE id = ? RETURNING id, text, last_checked_in_at',
+            'UPDATE notes SET text = ?, updated_at = ? WHERE id = ? RETURNING id, text, last_checked_in_at, author_hash',
           )
             .bind(checked.text, now, noteId)
             .first();
@@ -604,9 +664,10 @@ export default {
             return jsonResponse({ error: 'Note not found' }, 404, corsHeaders);
           }
 
+          const owner = await isOwner(updated.author_hash, requesterAuthorHash);
           console.log(JSON.stringify({ event: 'admin_note_updated', id: noteId, censored: checked.censored }));
           return jsonResponse(
-            { note: formatNote(now)(updated), censored: checked.censored },
+            { note: formatNote(now, owner)(updated), censored: checked.censored },
             200,
             corsHeaders,
           );
@@ -645,7 +706,8 @@ export default {
           reseeded = true;
         }
 
-        const notes = await listNotes(env.DB, now);
+        const requesterAuthorHash = await computeAuthorHash(request, env);
+        const notes = await listNotes(env.DB, now, requesterAuthorHash);
         console.log(JSON.stringify({ event: 'admin_note_deleted', id: noteId, reseeded }));
         return jsonResponse({ ok: true, reseeded, notes, serverTime: now }, 200, corsHeaders);
       }
@@ -683,26 +745,31 @@ export default {
           return jsonResponse({ error: 'No valid notes to import' }, 400, corsHeaders);
         }
 
-        const existingRes = await env.DB.prepare('SELECT text, last_checked_in_at FROM notes').all();
-        const existingCheckIns = new Map();
+        const requesterAuthorHash = await computeAuthorHash(request, env);
+        const existingRes = await env.DB.prepare('SELECT text, last_checked_in_at, author_hash FROM notes').all();
+        const existingMeta = new Map();
         for (const row of existingRes.results || []) {
-          if (row.last_checked_in_at) {
-            existingCheckIns.set(row.text, row.last_checked_in_at);
-          }
+          existingMeta.set(row.text, {
+            lastCheckedInAt: row.last_checked_in_at ?? null,
+            authorHash: row.author_hash ?? null,
+          });
         }
 
         const now = Date.now();
         const statements = [
           env.DB.prepare('DELETE FROM notes'),
-          ...cleaned.map((text, idx) =>
-            env.DB.prepare(
-              'INSERT INTO notes (text, sort_order, last_checked_in_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-            ).bind(text, idx, existingCheckIns.get(text) ?? null, now, now),
-          ),
+          ...cleaned.map((text, idx) => {
+            const prev = existingMeta.get(text);
+            const preservedCheckIn = prev ? prev.lastCheckedInAt : null;
+            const preservedAuthor = prev ? prev.authorHash : requesterAuthorHash;
+            return env.DB.prepare(
+              'INSERT INTO notes (text, sort_order, last_checked_in_at, author_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+            ).bind(text, idx, preservedCheckIn, preservedAuthor, now, now);
+          }),
         ];
         await env.DB.batch(statements);
 
-        const notes = await listNotes(env.DB, now);
+        const notes = await listNotes(env.DB, now, requesterAuthorHash);
         console.log(JSON.stringify({ event: 'admin_notes_imported', count: cleaned.length }));
         return jsonResponse({ ok: true, notes, serverTime: now }, 200, corsHeaders);
       }
@@ -715,7 +782,8 @@ export default {
 
         const now = Date.now();
         await seedDefaultNotes(env.DB, now);
-        const notes = await listNotes(env.DB, now);
+        const requesterAuthorHash = await computeAuthorHash(request, env);
+        const notes = await listNotes(env.DB, now, requesterAuthorHash);
         console.log(JSON.stringify({ event: 'admin_wall_reset', count: notes.length }));
         return jsonResponse({ ok: true, notes, serverTime: now }, 200, corsHeaders);
       }

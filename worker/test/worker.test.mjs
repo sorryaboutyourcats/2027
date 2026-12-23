@@ -2,6 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { DAY_MS, DEFAULT_NOTES } from '../src/index.js';
 
+const AUTHOR_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const AUTHOR_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
 function createMockD1(initialNotes = []) {
   let nextId = 1;
   let notes = initialNotes.map((n, idx) => ({
@@ -9,6 +12,7 @@ function createMockD1(initialNotes = []) {
     text: typeof n === 'string' ? n : n.text,
     sort_order: typeof n === 'string' ? idx : (n.sort_order ?? idx),
     last_checked_in_at: typeof n === 'string' ? null : (n.last_checked_in_at ?? null),
+    author_hash: typeof n === 'string' ? null : (n.author_hash ?? null),
     created_at: Date.now(),
     updated_at: Date.now(),
   }));
@@ -28,12 +32,16 @@ function createMockD1(initialNotes = []) {
       if (normalizedSql === 'SELECT COUNT(*) AS count FROM notes') {
         return { count: notes.length };
       }
-      if (normalizedSql === 'SELECT id, text, last_checked_in_at FROM notes WHERE text = ?') {
+      if (normalizedSql === 'SELECT id, text, last_checked_in_at, author_hash FROM notes WHERE text = ?') {
         const row = notes.find((n) => n.text === params[0]);
-        return row ? { id: row.id, text: row.text, last_checked_in_at: row.last_checked_in_at } : null;
+        return row ? { id: row.id, text: row.text, last_checked_in_at: row.last_checked_in_at, author_hash: row.author_hash } : null;
       }
-      if (normalizedSql.startsWith('INSERT INTO notes (text, sort_order, last_checked_in_at, created_at, updated_at) VALUES (?, COALESCE((SELECT MIN(sort_order) - 1 FROM notes), 0), ?, ?, ?)')) {
-        const [text, lastCheckedInAt, createdAt, updatedAt] = params;
+      if (normalizedSql === 'SELECT id, text, last_checked_in_at, author_hash FROM notes WHERE id = ?') {
+        const row = notes.find((n) => n.id === params[0]);
+        return row ? { id: row.id, text: row.text, last_checked_in_at: row.last_checked_in_at, author_hash: row.author_hash } : null;
+      }
+      if (normalizedSql.startsWith('INSERT INTO notes (text, sort_order, last_checked_in_at, author_hash, created_at, updated_at) VALUES (?, COALESCE((SELECT MIN(sort_order) - 1 FROM notes), 0), ?, ?, ?, ?)')) {
+        const [text, lastCheckedInAt, authorHash, createdAt, updatedAt] = params;
         if (notes.some((n) => n.text === text)) {
           throw new Error('UNIQUE constraint failed: notes.text');
         }
@@ -43,11 +51,12 @@ function createMockD1(initialNotes = []) {
           text,
           sort_order: minOrder,
           last_checked_in_at: lastCheckedInAt,
+          author_hash: authorHash,
           created_at: createdAt,
           updated_at: updatedAt,
         };
         notes.push(row);
-        return { id: row.id, text: row.text, last_checked_in_at: row.last_checked_in_at };
+        return { id: row.id, text: row.text, last_checked_in_at: row.last_checked_in_at, author_hash: row.author_hash };
       }
       if (normalizedSql.startsWith('UPDATE notes SET last_checked_in_at = ?, updated_at = ? WHERE id = ? RETURNING')) {
         const [ts, updatedAt, id] = params;
@@ -55,15 +64,7 @@ function createMockD1(initialNotes = []) {
         if (!row) return null;
         row.last_checked_in_at = ts;
         row.updated_at = updatedAt;
-        return { id: row.id, text: row.text, last_checked_in_at: row.last_checked_in_at };
-      }
-      if (normalizedSql.startsWith('UPDATE notes SET last_checked_in_at = ?, updated_at = ? WHERE text = ? RETURNING')) {
-        const [ts, updatedAt, text] = params;
-        const row = notes.find((n) => n.text === text);
-        if (!row) return null;
-        row.last_checked_in_at = ts;
-        row.updated_at = updatedAt;
-        return { id: row.id, text: row.text, last_checked_in_at: row.last_checked_in_at };
+        return { id: row.id, text: row.text, last_checked_in_at: row.last_checked_in_at, author_hash: row.author_hash };
       }
       if (normalizedSql.startsWith('UPDATE notes SET text = ?, updated_at = ? WHERE id = ? RETURNING')) {
         const [text, updatedAt, id] = params;
@@ -74,7 +75,7 @@ function createMockD1(initialNotes = []) {
         }
         row.text = text;
         row.updated_at = updatedAt;
-        return { id: row.id, text: row.text, last_checked_in_at: row.last_checked_in_at };
+        return { id: row.id, text: row.text, last_checked_in_at: row.last_checked_in_at, author_hash: row.author_hash };
       }
       if (normalizedSql === 'DELETE FROM notes WHERE id = ? RETURNING id') {
         const idx = notes.findIndex((n) => n.id === params[0]);
@@ -97,17 +98,17 @@ function createMockD1(initialNotes = []) {
     }
 
     async function execAll() {
-      if (normalizedSql === 'SELECT id, text, last_checked_in_at FROM notes ORDER BY sort_order ASC, id DESC LIMIT ?') {
+      if (normalizedSql === 'SELECT id, text, last_checked_in_at, author_hash FROM notes ORDER BY sort_order ASC, id DESC LIMIT ?') {
         const limit = params[0];
         return {
           results: sortNotes(notes)
             .slice(0, limit)
-            .map((r) => ({ id: r.id, text: r.text, last_checked_in_at: r.last_checked_in_at })),
+            .map((r) => ({ id: r.id, text: r.text, last_checked_in_at: r.last_checked_in_at, author_hash: r.author_hash })),
         };
       }
-      if (normalizedSql === 'SELECT text, last_checked_in_at FROM notes') {
+      if (normalizedSql === 'SELECT text, last_checked_in_at, author_hash FROM notes') {
         return {
-          results: notes.map((r) => ({ text: r.text, last_checked_in_at: r.last_checked_in_at })),
+          results: notes.map((r) => ({ text: r.text, last_checked_in_at: r.last_checked_in_at, author_hash: r.author_hash })),
         };
       }
       throw new Error(`Unhandled all SQL: ${normalizedSql}`);
@@ -134,7 +135,7 @@ function createMockD1(initialNotes = []) {
         }
         return { success: true };
       }
-      if (normalizedSql === 'INSERT INTO notes (text, sort_order, last_checked_in_at, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)') {
+      if (normalizedSql === 'INSERT INTO notes (text, sort_order, last_checked_in_at, author_hash, created_at, updated_at) VALUES (?, ?, NULL, NULL, ?, ?)') {
         const [text, sortOrder, createdAt, updatedAt] = params;
         if (notes.some((n) => n.text === text)) {
           throw new Error('UNIQUE constraint failed: notes.text');
@@ -144,13 +145,14 @@ function createMockD1(initialNotes = []) {
           text,
           sort_order: sortOrder,
           last_checked_in_at: null,
+          author_hash: null,
           created_at: createdAt,
           updated_at: updatedAt,
         });
         return { success: true };
       }
-      if (normalizedSql === 'INSERT INTO notes (text, sort_order, last_checked_in_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)') {
-        const [text, sortOrder, lastCheckedInAt, createdAt, updatedAt] = params;
+      if (normalizedSql === 'INSERT INTO notes (text, sort_order, last_checked_in_at, author_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)') {
+        const [text, sortOrder, lastCheckedInAt, authorHash, createdAt, updatedAt] = params;
         if (notes.some((n) => n.text === text)) {
           throw new Error('UNIQUE constraint failed: notes.text');
         }
@@ -159,6 +161,7 @@ function createMockD1(initialNotes = []) {
           text,
           sort_order: sortOrder,
           last_checked_in_at: lastCheckedInAt,
+          author_hash: authorHash,
           created_at: createdAt,
           updated_at: updatedAt,
         });
@@ -220,7 +223,7 @@ async function call(env, path, options = {}) {
 }
 
 describe('wall-2027 worker', () => {
-  it('returns health check and wall notes with 24h check-in expiry', async () => {
+  it('returns health check and wall notes with 24h check-in expiry and never exposes author_hash', async () => {
     const now = Date.now();
     const env = makeEnv([
       { text: 'fresh note', sort_order: 0, last_checked_in_at: now - 1000 },
@@ -239,10 +242,12 @@ describe('wall-2027 worker', () => {
     const wallJson = await wall.json();
     assert.equal(wallJson.notes.length, 2);
     assert.ok(wallJson.notes[0].lastCheckedInAt);
+    assert.equal(wallJson.notes[0].canCheckIn, false);
+    assert.equal('author_hash' in wallJson.notes[0], false);
     assert.equal(wallJson.notes[1].lastCheckedInAt, null);
   });
 
-  it('handles CORS for allowed origins, localhost, null, and rejects unlisted origins', async () => {
+  it('handles CORS including X-Author-Key for allowed origins, localhost, null, and rejects unlisted origins', async () => {
     const env = makeEnv(['one']);
 
     const allowed = await call(env, '/api/notes', {
@@ -251,6 +256,7 @@ describe('wall-2027 worker', () => {
     });
     assert.equal(allowed.status, 204);
     assert.equal(allowed.headers.get('Access-Control-Allow-Origin'), 'https://sorryaboutyourcats.github.io');
+    assert.match(allowed.headers.get('Access-Control-Allow-Headers') || '', /X-Author-Key/);
 
     const localhost = await call(env, '/api/wall', {
       headers: { Origin: 'http://localhost:8000' },
@@ -268,23 +274,33 @@ describe('wall-2027 worker', () => {
     assert.equal(untrusted.headers.get('Access-Control-Allow-Origin'), null);
   });
 
-  it('adds notes, censors profanity, refreshes duplicate check-in, validates, and rate-limits', async () => {
-    const env = makeEnv(['existing note']);
+  it('adds notes, censors profanity, validates, rate-limits, and guards duplicate check-ins by ownership', async () => {
+    const env = makeEnv(['existing unowned note']);
 
     const created = await call(env, '/api/notes', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '1.2.3.4',
+        'X-Author-Key': AUTHOR_A,
+      },
       body: JSON.stringify({ text: '  run more   often  ' }),
     });
     assert.equal(created.status, 201);
     const createdJson = await created.json();
     assert.equal(createdJson.note.text, 'run more often');
+    assert.equal(createdJson.note.canCheckIn, true);
     assert.equal(createdJson.existed, false);
     assert.equal(createdJson.censored, false);
+    const firstCheckIn = createdJson.note.lastCheckedInAt;
 
     const censored = await call(env, '/api/notes', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '1.2.3.4',
+        'X-Author-Key': AUTHOR_A,
+      },
       body: JSON.stringify({ text: 'no more sh1t excuses' }),
     });
     assert.equal(censored.status, 201);
@@ -292,15 +308,53 @@ describe('wall-2027 worker', () => {
     assert.equal(censoredJson.note.text, 'no more s*** excuses');
     assert.equal(censoredJson.censored, true);
 
-    const dup = await call(env, '/api/notes', {
+    // Duplicate POST from Author B must NOT refresh Author A's check-in timestamp
+    const dupByOther = await call(env, '/api/notes', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
-      body: JSON.stringify({ text: 'existing note' }),
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '1.2.3.4',
+        'X-Author-Key': AUTHOR_B,
+      },
+      body: JSON.stringify({ text: 'run more often' }),
     });
-    assert.equal(dup.status, 200);
-    const dupJson = await dup.json();
-    assert.equal(dupJson.existed, true);
-    assert.ok(dupJson.note.lastCheckedInAt);
+    assert.equal(dupByOther.status, 200);
+    const dupByOtherJson = await dupByOther.json();
+    assert.equal(dupByOtherJson.existed, true);
+    assert.equal(dupByOtherJson.note.canCheckIn, false);
+    assert.equal(dupByOtherJson.note.lastCheckedInAt, firstCheckIn);
+
+    // Duplicate POST from Author A DOES refresh check-in
+    const dupByOwner = await call(env, '/api/notes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '1.2.3.4',
+        'X-Author-Key': AUTHOR_A,
+      },
+      body: JSON.stringify({ text: 'run more often' }),
+    });
+    assert.equal(dupByOwner.status, 200);
+    const dupByOwnerJson = await dupByOwner.json();
+    assert.equal(dupByOwnerJson.existed, true);
+    assert.equal(dupByOwnerJson.note.canCheckIn, true);
+    assert.ok(dupByOwnerJson.note.lastCheckedInAt >= firstCheckIn);
+
+    // Duplicate POST on unowned note must NOT set check-in
+    const dupUnowned = await call(env, '/api/notes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '1.2.3.4',
+        'X-Author-Key': AUTHOR_B,
+      },
+      body: JSON.stringify({ text: 'existing unowned note' }),
+    });
+    assert.equal(dupUnowned.status, 200);
+    const dupUnownedJson = await dupUnowned.json();
+    assert.equal(dupUnownedJson.existed, true);
+    assert.equal(dupUnownedJson.note.canCheckIn, false);
+    assert.equal(dupUnownedJson.note.lastCheckedInAt, null);
 
     const empty = await call(env, '/api/notes', {
       method: 'POST',
@@ -316,8 +370,8 @@ describe('wall-2027 worker', () => {
     });
     assert.equal(tooLong.status, 400);
 
-    // Total requests from 1.2.3.4 so far: 5. Exhaust up to 15, then verify 16th is 429.
-    for (let i = 0; i < 10; i++) {
+    // 7 requests from 1.2.3.4 so far; exhaust up to 15, then verify 16th is 429
+    for (let i = 0; i < 8; i++) {
       const r = await call(env, '/api/notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
@@ -334,42 +388,100 @@ describe('wall-2027 worker', () => {
     assert.ok(Number(limited.headers.get('Retry-After')) >= 1);
   });
 
-  it('supports check-ins by id and text and returns 404 for unknown notes', async () => {
-    const env = makeEnv(['alpha', 'beta']);
+  it('enforces creator-only check-ins via X-Author-Key and rejects others and unowned defaults', async () => {
+    const env = makeEnv(['seeded default']);
 
-    const byId = await call(env, '/api/checkins', {
+    const createdRes = await call(env, '/api/notes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Author-Key': AUTHOR_A },
+      body: JSON.stringify({ text: 'author A resolution' }),
+    });
+    assert.equal(createdRes.status, 201);
+    const createdJson = await createdRes.json();
+    const noteId = createdJson.note.id;
+    const origCheckIn = createdJson.note.lastCheckedInAt;
+
+    // GET /api/wall ownership view for A, B, and anonymous
+    const wallA = await (await call(env, '/api/wall', { headers: { 'X-Author-Key': AUTHOR_A } })).json();
+    assert.equal(wallA.notes[0].canCheckIn, true);
+    assert.equal(wallA.notes[1].canCheckIn, false);
+    assert.equal('author_hash' in wallA.notes[0], false);
+
+    const wallB = await (await call(env, '/api/wall', { headers: { 'X-Author-Key': AUTHOR_B } })).json();
+    assert.equal(wallB.notes[0].canCheckIn, false);
+    assert.equal(wallB.notes[1].canCheckIn, false);
+
+    const wallAnon = await (await call(env, '/api/wall')).json();
+    assert.equal(wallAnon.notes[0].canCheckIn, false);
+
+    // No key -> 403
+    const noKey = await call(env, '/api/checkins', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: 1 }),
+      body: JSON.stringify({ id: noteId }),
+    });
+    assert.equal(noKey.status, 403);
+    assert.equal((await noKey.json()).notOwner, true);
+
+    // Wrong owner (Author B) -> 403 and timestamp unchanged
+    const wrongOwner = await call(env, '/api/checkins', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Author-Key': AUTHOR_B },
+      body: JSON.stringify({ id: noteId }),
+    });
+    assert.equal(wrongOwner.status, 403);
+    assert.equal((await wrongOwner.json()).notOwner, true);
+    const afterWrong = await (await call(env, '/api/wall')).json();
+    assert.equal(afterWrong.notes[0].lastCheckedInAt, origCheckIn);
+
+    // Unowned seeded default -> 403
+    const defaultCheckIn = await call(env, '/api/checkins', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Author-Key': AUTHOR_A },
+      body: JSON.stringify({ text: 'seeded default' }),
+    });
+    assert.equal(defaultCheckIn.status, 403);
+    assert.equal((await defaultCheckIn.json()).notOwner, true);
+
+    // Valid owner by id -> 200
+    const byId = await call(env, '/api/checkins', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Author-Key': AUTHOR_A },
+      body: JSON.stringify({ id: noteId }),
     });
     assert.equal(byId.status, 200);
     const byIdJson = await byId.json();
-    assert.equal(byIdJson.note.id, 1);
-    assert.ok(byIdJson.note.lastCheckedInAt);
+    assert.equal(byIdJson.note.canCheckIn, true);
+    assert.ok(byIdJson.note.lastCheckedInAt >= origCheckIn);
 
+    // Valid owner by text -> 200
     const byText = await call(env, '/api/checkins', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: 'beta' }),
+      headers: { 'Content-Type': 'application/json', 'X-Author-Key': AUTHOR_A },
+      body: JSON.stringify({ text: 'author A resolution' }),
     });
     assert.equal(byText.status, 200);
-    const byTextJson = await byText.json();
-    assert.equal(byTextJson.note.text, 'beta');
-    assert.ok(byTextJson.note.lastCheckedInAt);
 
+    // Unknown note -> 404
     const missing = await call(env, '/api/checkins', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Author-Key': AUTHOR_A },
       body: JSON.stringify({ text: 'does not exist' }),
     });
     assert.equal(missing.status, 404);
   });
 
-  it('enforces admin auth and supports verify, add, edit, delete+reseed, import, and reset', async () => {
+  it('enforces admin auth, preserves author_hash on PATCH and PUT import, and supports reset', async () => {
     const env = makeEnv(['first note']);
-    const authHeader = {
+    const authHeaderA = {
       'Content-Type': 'application/json',
       Authorization: 'Bearer super-secret-test-token',
+      'X-Author-Key': AUTHOR_A,
+    };
+    const authHeaderB = {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer super-secret-test-token',
+      'X-Author-Key': AUTHOR_B,
     };
 
     const unauth = await call(env, '/api/admin/verify', { method: 'POST' });
@@ -389,76 +501,79 @@ describe('wall-2027 worker', () => {
 
     const added = await call(env, '/api/admin/notes', {
       method: 'POST',
-      headers: authHeader,
+      headers: authHeaderA,
       body: JSON.stringify({ text: 'second note' }),
     });
     assert.equal(added.status, 201);
     const addedJson = await added.json();
+    assert.equal(addedJson.note.canCheckIn, true);
     const secondId = addedJson.note.id;
 
+    // Author B (admin) edits Author A's note -> original author_hash (A) must be preserved
     const patched = await call(env, `/api/admin/notes/${secondId}`, {
       method: 'PATCH',
-      headers: authHeader,
+      headers: authHeaderB,
       body: JSON.stringify({ text: 'updated second note' }),
     });
     assert.equal(patched.status, 200);
     const patchedJson = await patched.json();
     assert.equal(patchedJson.note.text, 'updated second note');
+    assert.equal(patchedJson.note.canCheckIn, false); // B is not the creator
+
+    const wallA = await (await call(env, '/api/wall', { headers: { 'X-Author-Key': AUTHOR_A } })).json();
+    assert.equal(wallA.notes.find((n) => n.id === secondId).canCheckIn, true);
 
     const conflict = await call(env, `/api/admin/notes/${secondId}`, {
       method: 'PATCH',
-      headers: authHeader,
+      headers: authHeaderA,
       body: JSON.stringify({ text: 'first note' }),
     });
     assert.equal(conflict.status, 409);
 
-    const del1 = await call(env, `/api/admin/notes/${secondId}`, {
+    // Import by Author B keeps Author A's ownership on 'updated second note' and assigns B to 'brand new imported'
+    const imported = await call(env, '/api/admin/notes', {
+      method: 'PUT',
+      headers: authHeaderB,
+      body: JSON.stringify({ notes: ['updated second note', 'brand new imported'] }),
+    });
+    assert.equal(imported.status, 200);
+    const importedJson = await imported.json();
+    assert.equal(importedJson.notes[0].text, 'updated second note');
+    assert.equal(importedJson.notes[0].canCheckIn, false);
+    assert.ok(importedJson.notes[0].lastCheckedInAt);
+    assert.equal(importedJson.notes[1].text, 'brand new imported');
+    assert.equal(importedJson.notes[1].canCheckIn, true);
+
+    const checkA = await (await call(env, '/api/wall', { headers: { 'X-Author-Key': AUTHOR_A } })).json();
+    assert.equal(checkA.notes[0].canCheckIn, true);
+    assert.equal(checkA.notes[1].canCheckIn, false);
+
+    // Delete both to verify auto-reseed
+    const del1 = await call(env, `/api/admin/notes/${checkA.notes[0].id}`, {
       method: 'DELETE',
-      headers: authHeader,
+      headers: authHeaderA,
     });
     assert.equal(del1.status, 200);
     const del1Json = await del1.json();
     assert.equal(del1Json.reseeded, false);
-    assert.equal(del1Json.notes.length, 1);
 
-    // Deleting the last note automatically reseeds DEFAULT_NOTES
-    const lastId = del1Json.notes[0].id;
-    const delLast = await call(env, `/api/admin/notes/${lastId}`, {
+    const delLast = await call(env, `/api/admin/notes/${del1Json.notes[0].id}`, {
       method: 'DELETE',
-      headers: authHeader,
+      headers: authHeaderA,
     });
     assert.equal(delLast.status, 200);
     const delLastJson = await delLast.json();
     assert.equal(delLastJson.reseeded, true);
     assert.equal(delLastJson.notes.length, DEFAULT_NOTES.length);
 
-    // Check in one note, then import including it to verify timestamp preservation
-    const targetText = delLastJson.notes[0].text;
-    await call(env, '/api/checkins', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: targetText }),
-    });
-
-    const imported = await call(env, '/api/admin/notes', {
-      method: 'PUT',
-      headers: authHeader,
-      body: JSON.stringify({ notes: [targetText, 'brand new imported', targetText] }),
-    });
-    assert.equal(imported.status, 200);
-    const importedJson = await imported.json();
-    assert.equal(importedJson.notes.length, 2);
-    assert.equal(importedJson.notes[0].text, targetText);
-    assert.ok(importedJson.notes[0].lastCheckedInAt);
-    assert.equal(importedJson.notes[1].text, 'brand new imported');
-
     const reset = await call(env, '/api/admin/reset', {
       method: 'POST',
-      headers: authHeader,
+      headers: authHeaderA,
     });
     assert.equal(reset.status, 200);
     const resetJson = await reset.json();
     assert.equal(resetJson.notes.length, DEFAULT_NOTES.length);
     assert.equal(resetJson.notes[0].lastCheckedInAt, null);
+    assert.equal(resetJson.notes[0].canCheckIn, false);
   });
 });

@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS notes (
   text TEXT NOT NULL UNIQUE,
   sort_order REAL NOT NULL,
   last_checked_in_at INTEGER,
+  author_hash TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );

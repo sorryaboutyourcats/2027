@@ -8,7 +8,7 @@ A minimal, infinite-scrolling typographic wall for 2027 resolutions. Single-file
 ## Features
 
 * **Overflowing Infinite Wall** — Seamless 3-block vertical loop with damped slow scrolling and brisk auto-panning for long notes.
-* **Shared 24-Hour Daily Check-In** — Clicking a note shifts its tint slightly and fades back into the wall over 24 hours across everyone viewing the wall (stored in Cloudflare D1, cached in `localStorage`).
+* **Shared 24-Hour Daily Check-In** — Clicking a note you created shifts its tint slightly and fades back into the wall over 24 hours across everyone viewing the wall (ownership is tracked privately via a hashed browser `X-Author-Key` in Cloudflare D1). Clicking someone else's note still focuses and pans it without altering its 24-hour color.
 * **Public In-Wall Composer (`+`)** — Parts the middle row so anyone can type directly inside the wall, with a lock-in animation on Enter, built-in profanity filtering, and per-IP rate limiting.
 * **Themes, FX & Fonts (Local)** — 4 Neo-Brutalism palettes (default: Void Acid), smooth scroll effects (Ribbon, Cascade, None), and 7 fonts including Wingdings and a case-sensitive Emoji cipher. These preferences stay local to each browser in `localStorage`.
 * **ASMR Web Audio** — Always-on mechanical dial scroll detents, hover whisper, click press, typing ticks, and auto-advance chime.
