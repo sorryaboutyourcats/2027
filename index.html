@@ -1277,6 +1277,64 @@
         } catch (e) {}
       }
 
+      // 7. Wall Settle Sound (tactile tile latch + woody seat + resolving fifth)
+      function playWallSettleSound() {
+        try {
+          const ctx = ensureAudio();
+          if (!ctx || ctx.state !== 'running') return;
+          const t = ctx.currentTime;
+
+          // Mechanical tile latch click
+          if (noiseBuf) {
+            const src = ctx.createBufferSource();
+            src.buffer = noiseBuf;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(1650, t);
+            bp.Q.setValueAtTime(3.8, t);
+            const ng = ctx.createGain();
+            ng.gain.setValueAtTime(0.0001, t);
+            ng.gain.exponentialRampToValueAtTime(0.036, t + 0.002);
+            ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.018);
+            src.connect(bp);
+            bp.connect(ng);
+            ng.connect(ctx.destination);
+            src.start(t);
+            src.stop(t + 0.022);
+          }
+
+          // Woody seat thump
+          const seat = ctx.createOscillator();
+          const sg = ctx.createGain();
+          seat.type = 'triangle';
+          seat.frequency.setValueAtTime(210, t);
+          seat.frequency.exponentialRampToValueAtTime(92, t + 0.045);
+          sg.gain.setValueAtTime(0.0001, t);
+          sg.gain.exponentialRampToValueAtTime(0.044, t + 0.004);
+          sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.065);
+          seat.connect(sg);
+          sg.connect(ctx.destination);
+          seat.start(t);
+          seat.stop(t + 0.075);
+
+          // Resolving harmonic fifth bloom (A4 + E5)
+          [440.0, 659.25].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            const start = t + 0.012 + idx * 0.018;
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, start);
+            g.gain.setValueAtTime(0.0001, start);
+            g.gain.exponentialRampToValueAtTime(idx === 0 ? 0.022 : 0.016, start + 0.014);
+            g.gain.exponentialRampToValueAtTime(0.0001, start + 0.42);
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start(start);
+            osc.stop(start + 0.46);
+          });
+        } catch (e) {}
+      }
+
       /* =======================================================================
          6. COLOR INTERPOLATION & 24-HOUR DAILY CHECK-IN DECAY
          ======================================================================= */
@@ -2422,6 +2480,8 @@
               stamping = false;
               lastViewportW = window.innerWidth;
               lastViewportH = window.innerHeight;
+
+              playWallSettleSound();
 
               if (addedNoteEl) {
                 focusNote(addedNoteEl, 'click');
