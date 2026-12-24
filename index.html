@@ -201,6 +201,9 @@
       color: var(--ink-focus);
       transition: color 0.16s ease, opacity 0.18s ease, filter 0.18s ease, text-shadow 0.75s ease;
     }
+    .note.focused.fade-in {
+      transition: color 0.9s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.9s ease, filter 0.9s ease, text-shadow 0.95s ease;
+    }
 
     /* Emoji cipher dim / focus treatment */
     body.font-emoji .note {
@@ -1671,10 +1674,21 @@
         return `rgb(${r},${g},${b})`;
       }
 
+      function getCheckInRestRgb(rawText) {
+        const f = getCheckInFreshness(rawText);
+        if (f <= 0) return null;
+        return [
+          Math.round(activeDimRgb[0] + (activeCheckedDimRgb[0] - activeDimRgb[0]) * f),
+          Math.round(activeDimRgb[1] + (activeCheckedDimRgb[1] - activeDimRgb[1]) * f),
+          Math.round(activeDimRgb[2] + (activeCheckedDimRgb[2] - activeDimRgb[2]) * f)
+        ];
+      }
+
       /* =======================================================================
          7. DOM REFERENCES & UI HELPERS
          ======================================================================= */
       const trackEl = document.getElementById('track');
+      const controlsEl = document.getElementById('controls');
       const btnTheme = document.getElementById('btn-theme');
       const btnFx = document.getElementById('btn-fx');
       const btnFont = document.getElementById('btn-font');
@@ -1811,6 +1825,37 @@
       let randomTimer = null;
       let leaveTimer = null;
       let clickReturnTimer = null;
+      const RANDOM_COOLDOWN_COUNT = 3;
+      let recentVowTexts = [];
+
+      function recordRecentVow(rawText) {
+        if (!rawText) return;
+        const idx = recentVowTexts.indexOf(rawText);
+        if (idx !== -1) recentVowTexts.splice(idx, 1);
+        recentVowTexts.push(rawText);
+        while (recentVowTexts.length > RANDOM_COOLDOWN_COUNT) {
+          recentVowTexts.shift();
+        }
+      }
+
+      function getSafeRandomYBounds() {
+        const vh = window.innerHeight;
+        const pad = 12;
+        let safeTop = 18;
+        let safeBottom = vh - 18;
+        if (controlsEl) {
+          const cr = controlsEl.getBoundingClientRect();
+          if (cr.height > 0) safeTop = Math.max(safeTop, cr.bottom + pad);
+        }
+        if (btnAdd) {
+          const ar = btnAdd.getBoundingClientRect();
+          if (ar.height > 0) safeBottom = Math.min(safeBottom, ar.top - pad);
+        }
+        if (safeBottom <= safeTop + 20) {
+          return { safeTop: 18, safeBottom: vh - 18 };
+        }
+        return { safeTop, safeBottom };
+      }
 
       let panState = {
         active: false,
@@ -1838,6 +1883,7 @@
           for (let j = 0; j < notes.length; j++) {
             const noteEl = notes[j];
             const rawText = noteEl.dataset.rawText || '';
+            noteEl._restRgb = getCheckInRestRgb(rawText);
             const isFocused = noteEl === activeNote;
             if (isEmojiFont) {
               noteEl.style.color = '';
@@ -2065,7 +2111,7 @@
         clearTimeout(leaveTimer);
         clearTimeout(clickReturnTimer);
         if (activeNote) {
-          activeNote.classList.remove('focused', 'click-halo');
+          activeNote.classList.remove('focused', 'fade-in', 'click-halo');
           if (activeNote._rowRec) {
             activeNote._rowRec.targetX = activeNote._rowRec.baseOffset;
           }
@@ -2102,16 +2148,30 @@
         clearTimeout(clickReturnTimer);
 
         if (activeNote && activeNote !== noteEl) {
-          activeNote.classList.remove('focused', 'click-halo');
+          activeNote.classList.remove('focused', 'fade-in', 'click-halo');
           if (activeNote._rowRec && activeNote._rowRec !== noteEl._rowRec) {
             activeNote._rowRec.targetX = activeNote._rowRec.baseOffset;
           }
         }
         resetPan(false);
 
+        const focusRec = noteEl._rowRec;
+        if (focusRec.hadFx && focusRec.words && focusRec.wordNotes) {
+          for (let w = 0; w < focusRec.words.length; w++) {
+            if (focusRec.wordNotes[w] === noteEl && focusRec.wordLastColor[w]) {
+              focusRec.wordLastColor[w] = '';
+              focusRec.words[w].style.color = '';
+            }
+          }
+        }
+
         activeNote = noteEl;
         activeMode = mode;
+        noteEl.classList.toggle('fade-in', mode === 'random');
         noteEl.classList.add('focused');
+        if (mode === 'random' || mode === 'click') {
+          recordRecentVow(noteEl.dataset.rawText || '');
+        }
         applyCheckInColors();
 
         const vw = window.innerWidth;
@@ -2154,22 +2214,58 @@
 
       function pickRandomVisibleNote(withChime) {
         if (isOverlayOpen()) return;
-        const vh = window.innerHeight;
-        const visibleNotes = [];
+        const { safeTop, safeBottom } = getSafeRandomYBounds();
+        const byText = new Map();
+        const activeText = activeNote ? (activeNote.dataset.rawText || '') : '';
+
         for (let i = 0; i < rowRecords.length; i++) {
           const r = rowRecords[i].el.getBoundingClientRect();
-          if (r.top >= 18 && r.bottom <= vh - 18) {
+          if (r.top >= safeTop && r.bottom <= safeBottom) {
             const notes = rowRecords[i].notes;
             for (let j = 0; j < notes.length; j++) {
-              if (notes[j] !== activeNote) visibleNotes.push(notes[j]);
+              const el = notes[j];
+              const txt = el.dataset.rawText || '';
+              if (!txt) continue;
+              let list = byText.get(txt);
+              if (!list) {
+                list = [];
+                byText.set(txt, list);
+              }
+              list.push(el);
             }
           }
         }
-        if (!visibleNotes.length) {
+
+        const allTexts = Array.from(byText.keys());
+        if (!allTexts.length) {
           scheduleRandomNext(1200);
           return;
         }
-        const pick = visibleNotes[Math.floor(Math.random() * visibleNotes.length)];
+
+        const blockedFull = new Set(recentVowTexts);
+        if (activeText) blockedFull.add(activeText);
+
+        let eligibleTexts = allTexts.filter(t => !blockedFull.has(t));
+        if (!eligibleTexts.length) {
+          for (let keep = RANDOM_COOLDOWN_COUNT - 1; keep >= 1 && !eligibleTexts.length; keep--) {
+            const blockedPartial = new Set(recentVowTexts.slice(-keep));
+            if (activeText) blockedPartial.add(activeText);
+            eligibleTexts = allTexts.filter(t => !blockedPartial.has(t));
+          }
+        }
+        if (!eligibleTexts.length) {
+          eligibleTexts = allTexts.filter(t => t !== activeText);
+        }
+        if (!eligibleTexts.length) {
+          eligibleTexts = allTexts;
+        }
+
+        const chosenText = eligibleTexts[Math.floor(Math.random() * eligibleTexts.length)];
+        const candidates = byText.get(chosenText) || [];
+        const nonActive = candidates.filter(el => el !== activeNote);
+        const pool = nonActive.length ? nonActive : candidates;
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+
         focusNote(pick, 'random');
         if (withChime) playAutoChime();
       }
@@ -2177,9 +2273,12 @@
       function scheduleRandomNext(delayMs) {
         clearTimeout(randomTimer);
         randomTimer = setTimeout(() => {
-          if (!isOverlayOpen() && (activeMode === 'none' || activeMode === 'random')) {
-            pickRandomVisibleNote(true);
+          if (isOverlayOpen() || (activeMode !== 'none' && activeMode !== 'random')) return;
+          if (Math.abs(scrollVel) > 6 || Math.abs(targetScrollY - scrollY) > 1.5 || fxEnergy > 0.08) {
+            scheduleRandomNext(200);
+            return;
           }
+          pickRandomVisibleNote(true);
         }, delayMs);
       }
 
@@ -2253,10 +2352,10 @@
         const clamped = Math.max(-38, Math.min(38, e.deltaY * 0.28));
         targetScrollY += clamped;
 
-        // If mouse is still while scrolling, unselect immediately
-        if (!isMouseActivelyMoving() && activeNote) {
-          clearFocus();
-          scheduleRandomNext(1400);
+        // If mouse is still while scrolling, unselect and defer next random fade-in until scroll settles
+        if (!isMouseActivelyMoving()) {
+          if (activeNote) clearFocus();
+          scheduleRandomNext(850);
         }
       }, { passive: false });
 
@@ -2281,10 +2380,8 @@
         if (touchMovedDist > 6) {
           e.preventDefault();
           targetScrollY += dy * 0.52;
-          if (activeNote) {
-            clearFocus();
-            scheduleRandomNext(1400);
-          }
+          if (activeNote) clearFocus();
+          scheduleRandomNext(850);
         }
       }, { passive: false });
 
@@ -2510,10 +2607,11 @@
 
                   let nextColor = '';
                   if (!isFocusedWord && !isEmojiFont) {
+                    const baseRgb = wordNotes[w]._restRgb || activeDimRgb;
                     const gRgb = sampleGradRgb(activeGradRgb, gradT);
-                    const cr = Math.round(activeDimRgb[0] + (gRgb[0] - activeDimRgb[0]) * fxEnergy);
-                    const cg = Math.round(activeDimRgb[1] + (gRgb[1] - activeDimRgb[1]) * fxEnergy);
-                    const cb = Math.round(activeDimRgb[2] + (gRgb[2] - activeDimRgb[2]) * fxEnergy);
+                    const cr = Math.round(baseRgb[0] + (gRgb[0] - baseRgb[0]) * fxEnergy);
+                    const cg = Math.round(baseRgb[1] + (gRgb[1] - baseRgb[1]) * fxEnergy);
+                    const cb = Math.round(baseRgb[2] + (gRgb[2] - baseRgb[2]) * fxEnergy);
                     nextColor = `rgb(${cr},${cg},${cb})`;
                   }
                   if (wordLastColor[w] !== nextColor) {
