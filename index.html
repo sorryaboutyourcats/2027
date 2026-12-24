@@ -175,7 +175,6 @@
       font-weight: var(--font-weight);
       line-height: var(--line-height);
       letter-spacing: var(--letter-spacing);
-      will-change: transform;
       padding: 0.02em 0;
     }
 
@@ -223,7 +222,6 @@
     .w {
       display: inline-block;
       white-space: pre;
-      will-change: transform;
       transform-origin: center center;
     }
 
@@ -1614,6 +1612,7 @@
       let rowRecords = [];
       let blockHeight = 1000;
       let scrollY = 0;
+      let lastRenderedScrollY = NaN;
       let targetScrollY = 0;
       let scrollVel = 0;
       let dialAccum = 0;
@@ -1715,6 +1714,40 @@
         if (btnFont) btnFont.innerHTML = f.icon;
       }
 
+      function cacheRowWordMetrics(rec) {
+        if (!rec || !rec.el) return;
+        const rowOffsetParent = rec.el.offsetParent;
+        const rowOffsetLeft = rec.el.offsetLeft;
+        const words = [];
+        const wordNotes = [];
+        const wordLefts = [];
+        const wordWidths = [];
+        const wordDirty = [];
+        const wordLastColor = [];
+        for (let n = 0; n < rec.notes.length; n++) {
+          const noteEl = rec.notes[n];
+          const spans = noteEl.children;
+          for (let w = 0; w < spans.length; w++) {
+            const wordEl = spans[w];
+            const left = wordEl.offsetParent === rowOffsetParent
+              ? wordEl.offsetLeft - rowOffsetLeft
+              : wordEl.offsetLeft;
+            words.push(wordEl);
+            wordNotes.push(noteEl);
+            wordLefts.push(left);
+            wordWidths.push(wordEl.offsetWidth);
+            wordDirty.push(false);
+            wordLastColor.push('');
+          }
+        }
+        rec.words = words;
+        rec.wordNotes = wordNotes;
+        rec.wordLefts = wordLefts;
+        rec.wordWidths = wordWidths;
+        rec.wordDirty = wordDirty;
+        rec.wordLastColor = wordLastColor;
+      }
+
       function buildWall() {
         if (!trackEl) return;
         clearFocus();
@@ -1730,6 +1763,7 @@
         const estFontPx = Math.max(28, Math.min(54, vw * 0.044));
         const estCharPx = fontId === 'emoji' ? estFontPx * 1.15 : estFontPx * 0.56;
         const targetRowPx = vw * 2.45;
+        const minSidePx = vw * 0.85;
         const rowCount = Math.max(18, Math.ceil((vh * 1.65) / (estFontPx * 1.06)));
 
         // Deterministic row definitions for one block
@@ -1738,12 +1772,22 @@
         for (let r = 0; r < rowCount; r++) {
           const rowNotes = [];
           let accPx = 0;
+          let firstPrefixPx = 0;
           let guard = 0;
-          while (accPx < targetRowPx && guard < 40) {
+          while (
+            (accPx < targetRowPx ||
+              rowNotes.length < 3 ||
+              firstPrefixPx === 0 ||
+              accPx - firstPrefixPx < minSidePx) &&
+            guard < 120
+          ) {
             const raw = notesList[noteCursor % notesList.length];
             noteCursor++;
             rowNotes.push(raw);
             accPx += raw.length * estCharPx + estFontPx * 0.48;
+            if (firstPrefixPx === 0 && accPx >= minSidePx) {
+              firstPrefixPx = accPx;
+            }
             guard++;
           }
           // Deterministic staggered negative left offset so both edges overflow
@@ -1769,8 +1813,16 @@
               baseOffset: def.baseOffset,
               curX: def.baseOffset,
               targetX: def.baseOffset,
+              renderedX: def.baseOffset,
+              top: 0,
+              height: 0,
               notes: [],
               words: [],
+              wordNotes: [],
+              wordLefts: [],
+              wordWidths: [],
+              wordDirty: [],
+              wordLastColor: [],
               hadFx: false
             };
 
@@ -1801,6 +1853,13 @@
           trackEl.appendChild(blockEl);
         }
 
+        for (let i = 0; i < rowRecords.length; i++) {
+          const rec = rowRecords[i];
+          rec.top = rec.el.offsetTop;
+          rec.height = rec.el.offsetHeight || (estFontPx * 1.06);
+          cacheRowWordMetrics(rec);
+        }
+
         blockHeight = firstBlockEl ? firstBlockEl.getBoundingClientRect().height : vh * 1.65;
         if (!blockHeight || blockHeight < 200) blockHeight = vh * 1.65;
 
@@ -1808,6 +1867,7 @@
         scrollY = blockHeight;
         targetScrollY = blockHeight;
         trackEl.style.transform = `translate3d(0, ${-scrollY}px, 0)`;
+        lastRenderedScrollY = scrollY;
 
         applyCheckInColors();
         scheduleRandomNext(650);
@@ -2091,7 +2151,12 @@
           if (!composing && !stamping && trackEl && rowRecords.length) {
             // 1. Damped virtual scroll lerp
             const prevY = scrollY;
-            scrollY += (targetScrollY - scrollY) * 0.075;
+            const scrollDiff = targetScrollY - scrollY;
+            if (Math.abs(scrollDiff) > 0.01) {
+              scrollY += scrollDiff * 0.075;
+            } else {
+              scrollY = targetScrollY;
+            }
             const dy = scrollY - prevY;
             scrollVel = dy / dt;
 
@@ -2106,7 +2171,10 @@
               }
             }
 
-            trackEl.style.transform = `translate3d(0, ${-scrollY.toFixed(2)}px, 0)`;
+            if (Math.abs(scrollY - lastRenderedScrollY) > 0.005) {
+              lastRenderedScrollY = scrollY;
+              trackEl.style.transform = `translate3d(0, ${-scrollY.toFixed(2)}px, 0)`;
+            }
 
             // 2. Always-on Mechanical Dial detent every 22px
             const absDy = Math.abs(dy);
@@ -2178,6 +2246,7 @@
 
             // 5. Row horizontal glides + per-word scroll effects (culled to viewport)
             const vh = window.innerHeight;
+            const vw = window.innerWidth;
             const fxId = (FX_MODES[state.fxIdx] || FX_MODES[0]).id;
             const isEmojiFont = (FONTS[state.fontIdx] || FONTS[0]).id === 'emoji';
             const applyFx = fxId !== 'none' && fxEnergy > 0.002;
@@ -2193,52 +2262,80 @@
                   rec.curX = rec.targetX;
                 }
               }
-              rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 0, 0)`;
+              if (Math.abs(rec.curX - rec.renderedX) > 0.005) {
+                rec.renderedX = rec.curX;
+                rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 0, 0)`;
+              }
 
-              const r = rec.el.getBoundingClientRect();
-              const isVisible = r.bottom >= -90 && r.top <= vh + 90;
+              const rowTop = rec.top - scrollY;
+              const isVisible = (rowTop + rec.height) >= -90 && rowTop <= vh + 90;
 
               if (applyFx && isVisible) {
                 rec.hadFx = true;
-                const rowNorm = Math.max(0, Math.min(1, (r.top + r.height * 0.5) / vh));
+                const rowNorm = Math.max(0, Math.min(1, (rowTop + rec.height * 0.5) / vh));
                 const words = rec.words;
+                const wordNotes = rec.wordNotes;
+                const wordLefts = rec.wordLefts;
+                const wordWidths = rec.wordWidths;
+                const wordDirty = rec.wordDirty;
+                const wordLastColor = rec.wordLastColor;
+                const rowCurX = rec.curX;
                 for (let w = 0; w < words.length; w++) {
                   const wordEl = words[w];
-                  const isFocusedWord = activeNote && activeNote.contains(wordEl);
-                  let tx = 0, ty = 0, sk = 0, rot = 0, gradT = 0.5;
+                  const wx = rowCurX + wordLefts[w];
+                  if (wx + wordWidths[w] < -60 || wx > vw + 60) {
+                    if (wordDirty[w]) {
+                      wordDirty[w] = false;
+                      wordLastColor[w] = '';
+                      wordEl.style.transform = '';
+                      wordEl.style.color = '';
+                    }
+                    continue;
+                  }
+                  wordDirty[w] = true;
+                  const isFocusedWord = activeNote !== null && wordNotes[w] === activeNote;
+                  let tx = 0, ty = 0, sk = 0, gradT = 0.5;
 
                   if (fxId === 'ribbon') {
                     const wave = Math.sin(w * 0.55 + i * 0.4 + fxPhase);
                     ty = wave * 11 * fxEnergy;
-                    rot = wave * 2.4 * fxEnergy;
-                    sk = Math.cos(w * 0.45 + fxPhase) * 6 * fxEnergy * fxDir;
+                    sk = Math.round(Math.cos(w * 0.45 + fxPhase) * 12 * fxEnergy * fxDir) * 0.5;
                     gradT = (wave + 1) * 0.5;
                   } else if (fxId === 'cascade') {
                     const diag = Math.sin((w * 0.35 + rowNorm * 4.2) - fxPhase * 0.9);
                     ty = diag * 13 * fxEnergy * fxDir;
                     tx = Math.cos(w * 0.25 + i * 0.3) * 5 * fxEnergy;
-                    sk = -8 * fxEnergy * fxDir;
+                    sk = Math.round(-16 * fxEnergy * fxDir) * 0.5;
                     gradT = (diag + 1) * 0.5;
                   }
 
-                  wordEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) skewX(${sk.toFixed(1)}deg) rotate(${rot.toFixed(1)}deg)`;
+                  wordEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) skewX(${sk.toFixed(1)}deg)`;
 
+                  let nextColor = '';
                   if (!isFocusedWord && !isEmojiFont) {
                     const gRgb = sampleGradRgb(activeGradRgb, gradT);
                     const cr = Math.round(activeDimRgb[0] + (gRgb[0] - activeDimRgb[0]) * fxEnergy);
                     const cg = Math.round(activeDimRgb[1] + (gRgb[1] - activeDimRgb[1]) * fxEnergy);
                     const cb = Math.round(activeDimRgb[2] + (gRgb[2] - activeDimRgb[2]) * fxEnergy);
-                    wordEl.style.color = `rgb(${cr},${cg},${cb})`;
-                  } else {
-                    wordEl.style.color = '';
+                    nextColor = `rgb(${cr},${cg},${cb})`;
+                  }
+                  if (wordLastColor[w] !== nextColor) {
+                    wordLastColor[w] = nextColor;
+                    wordEl.style.color = nextColor;
                   }
                 }
               } else if (rec.hadFx) {
                 rec.hadFx = false;
                 const words = rec.words;
+                const wordDirty = rec.wordDirty;
+                const wordLastColor = rec.wordLastColor;
                 for (let w = 0; w < words.length; w++) {
-                  words[w].style.transform = '';
-                  words[w].style.color = '';
+                  if (wordDirty[w]) {
+                    wordDirty[w] = false;
+                    wordLastColor[w] = '';
+                    words[w].style.transform = '';
+                    words[w].style.color = '';
+                  }
                 }
               }
             }
@@ -2291,37 +2388,79 @@
         centerRowIdx: -1,
         leftNotes: [],
         rightNotes: [],
+        insertBeforeNote: null,
+        leftAnchor: null,
+        rightAnchor: null,
         leftMaxRight: 0,
-        rightMinLeft: 0
+        rightMinLeft: 0,
+        measuredVw: 0
       };
+      let closeComposerTimer = null;
+
+      function getComposerMetrics(vw) {
+        const fontSize = inlineComposer
+          ? (parseFloat(window.getComputedStyle(inlineComposer).fontSize) || Math.max(28, Math.min(54, vw * 0.044)))
+          : Math.max(28, Math.min(54, vw * 0.044));
+        const centerRec = partState.centerRowIdx >= 0 ? rowRecords[partState.centerRowIdx] : null;
+        const computedGap = centerRec && centerRec.el
+          ? parseFloat(window.getComputedStyle(centerRec.el).columnGap)
+          : NaN;
+        const noteGap = Number.isFinite(computedGap) && computedGap > 0 ? computedGap : fontSize * 0.48;
+        const sidePad = Math.max(14, Math.min(22, Math.round(noteGap)));
+        const minGap = Math.min(110, Math.max(66, Math.round(fontSize * 2.2)));
+        const minFlank = Math.max(Math.round(vw * 0.07), Math.round(fontSize * 1.55));
+        const maxGap = Math.max(minGap, Math.min(vw * 0.86, vw - minFlank * 2));
+        return { fontSize, noteGap, sidePad, minGap, minFlank, maxGap };
+      }
+
+      function refreshPartAnchorsIfResized(vw) {
+        if (partState.centerRowIdx < 0 || Math.abs(vw - partState.measuredVw) <= 1) return;
+        const centerRec = rowRecords[partState.centerRowIdx];
+        if (!centerRec || !centerRec.el) return;
+        const getRelLeft = (el) => (
+          el.offsetParent === centerRec.el.offsetParent
+            ? el.offsetLeft - centerRec.el.offsetLeft
+            : el.offsetLeft
+        );
+        if (partState.leftAnchor) {
+          partState.leftMaxRight = centerRec.curX + getRelLeft(partState.leftAnchor) + partState.leftAnchor.offsetWidth;
+        }
+        if (partState.rightAnchor) {
+          partState.rightMinLeft = centerRec.curX + getRelLeft(partState.rightAnchor);
+        }
+        partState.measuredVw = vw;
+      }
 
       function updatePartGap() {
         if (!composing || partState.centerRowIdx < 0 || !inlineComposer || !inlineMirror) return;
         const vw = window.innerWidth;
+        refreshPartAnchorsIfResized(vw);
+        const { sidePad, minGap, maxGap } = getComposerMetrics(vw);
         const val = inlineComposer.value;
         inlineMirror.textContent = val || '';
         const measured = val ? inlineMirror.getBoundingClientRect().width : 0;
-        const maxGap = vw * 0.86;
-        const gapWidth = Math.min(maxGap, Math.max(110, measured + 44));
+        const gapWidth = Math.min(maxGap, Math.max(minGap, Math.ceil(measured) + sidePad * 2 + 8));
 
         inlineComposer.style.width = `${Math.round(gapWidth)}px`;
+        inlineComposer.style.paddingLeft = `${sidePad}px`;
+        inlineComposer.style.paddingRight = `${sidePad}px`;
 
         const halfGap = gapWidth / 2;
         const desiredLeftEdge = vw / 2 - halfGap;
         const desiredRightEdge = vw / 2 + halfGap;
 
-        const pushLeft = partState.leftNotes.length
-          ? Math.max(0, partState.leftMaxRight - desiredLeftEdge)
+        const leftDelta = partState.leftNotes.length
+          ? desiredLeftEdge - partState.leftMaxRight
           : 0;
-        const pushRight = partState.rightNotes.length
-          ? Math.max(0, desiredRightEdge - partState.rightMinLeft)
+        const rightDelta = partState.rightNotes.length
+          ? desiredRightEdge - partState.rightMinLeft
           : 0;
 
         for (let i = 0; i < partState.leftNotes.length; i++) {
-          partState.leftNotes[i].style.transform = `translate3d(${(-pushLeft).toFixed(1)}px, 0, 0)`;
+          partState.leftNotes[i].style.transform = `translate3d(${leftDelta.toFixed(1)}px, 0, 0)`;
         }
         for (let i = 0; i < partState.rightNotes.length; i++) {
-          partState.rightNotes[i].style.transform = `translate3d(${pushRight.toFixed(1)}px, 0, 0)`;
+          partState.rightNotes[i].style.transform = `translate3d(${rightDelta.toFixed(1)}px, 0, 0)`;
         }
       }
 
@@ -2331,6 +2470,22 @@
         closeManager();
         clearFocus();
 
+        if (closeComposerTimer) {
+          clearTimeout(closeComposerTimer);
+          closeComposerTimer = null;
+          for (let i = 0; i < rowRecords.length; i++) {
+            rowRecords[i].el.classList.remove('parting-row');
+          }
+          for (let i = 0; i < partState.leftNotes.length; i++) {
+            partState.leftNotes[i].classList.remove('part-split');
+            partState.leftNotes[i].style.transform = '';
+          }
+          for (let i = 0; i < partState.rightNotes.length; i++) {
+            partState.rightNotes[i].classList.remove('part-split');
+            partState.rightNotes[i].style.transform = '';
+          }
+        }
+
         // Immediately settle any active scrolling, velocity, and per-word FX
         // so the parting transition always finishes cleanly
         targetScrollY = scrollY;
@@ -2339,13 +2494,20 @@
         for (let i = 0; i < rowRecords.length; i++) {
           const rec = rowRecords[i];
           rec.curX = rec.targetX = rec.curX;
+          rec.renderedX = rec.curX;
           rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 0, 0)`;
           if (rec.hadFx) {
             rec.hadFx = false;
             const words = rec.words;
+            const wordDirty = rec.wordDirty;
+            const wordLastColor = rec.wordLastColor;
             for (let w = 0; w < words.length; w++) {
-              words[w].style.transform = '';
-              words[w].style.color = '';
+              if (!wordDirty || wordDirty[w]) {
+                if (wordDirty) wordDirty[w] = false;
+                if (wordLastColor) wordLastColor[w] = '';
+                words[w].style.transform = '';
+                words[w].style.color = '';
+              }
             }
           }
         }
@@ -2375,8 +2537,12 @@
         partState.centerRowIdx = bestIdx;
         partState.leftNotes = [];
         partState.rightNotes = [];
+        partState.insertBeforeNote = null;
+        partState.leftAnchor = null;
+        partState.rightAnchor = null;
         partState.leftMaxRight = -Infinity;
         partState.rightMinLeft = Infinity;
+        partState.measuredVw = vw;
 
         // Part rows above (-16px) and below (+16px)
         for (let i = 0; i < rowRecords.length; i++) {
@@ -2391,22 +2557,69 @@
           }
         }
 
-        // Split center row's notes into left and right groups
+        // Split center row's notes into guaranteed left and right groups
         const centerRec = rowRecords[bestIdx];
-        partState.insertBeforeNote = null;
-        for (let j = 0; j < centerRec.notes.length; j++) {
-          const noteEl = centerRec.notes[j];
-          const nr = noteEl.getBoundingClientRect();
-          const noteCenter = (nr.left + nr.right) / 2;
-          noteEl.classList.add('part-split');
-          if (noteCenter < vw / 2) {
-            partState.leftNotes.push(noteEl);
-            if (nr.right > partState.leftMaxRight) partState.leftMaxRight = nr.right;
-          } else {
-            if (!partState.insertBeforeNote) partState.insertBeforeNote = noteEl;
-            partState.rightNotes.push(noteEl);
-            if (nr.left < partState.rightMinLeft) partState.rightMinLeft = nr.left;
+        const rects = centerRec.notes.map(n => n.getBoundingClientRect());
+        const nCount = centerRec.notes.length;
+        if (nCount >= 2) {
+          const { minGap } = getComposerMetrics(vw);
+          const minSideSpan = Math.max(0, vw / 2 - minGap / 2);
+
+          let tier1Idx = -1;
+          let tier1Dist = Infinity;
+          let tier2Idx = 1;
+          let tier2MinSpan = -Infinity;
+          let tier2Dist = Infinity;
+
+          for (let s = 1; s < nCount; s++) {
+            const leftSpan = rects[s - 1].right - rects[0].left;
+            const rightSpan = rects[nCount - 1].right - rects[s].left;
+            const seamX = (rects[s - 1].right + rects[s].left) / 2;
+            const dist = Math.abs(seamX - vw / 2);
+
+            if (leftSpan >= minSideSpan && rightSpan >= minSideSpan) {
+              if (dist < tier1Dist) {
+                tier1Dist = dist;
+                tier1Idx = s;
+              }
+            }
+
+            const minSpan = Math.min(leftSpan, rightSpan);
+            if (minSpan > tier2MinSpan || (minSpan === tier2MinSpan && dist < tier2Dist)) {
+              tier2MinSpan = minSpan;
+              tier2Dist = dist;
+              tier2Idx = s;
+            }
           }
+
+          const splitIdx = tier1Idx !== -1 ? tier1Idx : tier2Idx;
+          for (let j = 0; j < nCount; j++) {
+            centerRec.notes[j].classList.add('part-split');
+          }
+          partState.leftNotes = centerRec.notes.slice(0, splitIdx);
+          partState.rightNotes = centerRec.notes.slice(splitIdx);
+          partState.insertBeforeNote = centerRec.notes[splitIdx];
+          partState.leftAnchor = partState.leftNotes[partState.leftNotes.length - 1];
+          partState.rightAnchor = partState.rightNotes[0];
+          partState.leftMaxRight = rects[splitIdx - 1].right;
+          partState.rightMinLeft = rects[splitIdx].left;
+        } else {
+          for (let j = 0; j < nCount; j++) {
+            const noteEl = centerRec.notes[j];
+            const nr = rects[j];
+            const noteCenter = (nr.left + nr.right) / 2;
+            noteEl.classList.add('part-split');
+            if (noteCenter < vw / 2) {
+              partState.leftNotes.push(noteEl);
+              if (nr.right > partState.leftMaxRight) partState.leftMaxRight = nr.right;
+            } else {
+              if (!partState.insertBeforeNote) partState.insertBeforeNote = noteEl;
+              partState.rightNotes.push(noteEl);
+              if (nr.left < partState.rightMinLeft) partState.rightMinLeft = nr.left;
+            }
+          }
+          partState.leftAnchor = partState.leftNotes.length ? partState.leftNotes[partState.leftNotes.length - 1] : null;
+          partState.rightAnchor = partState.rightNotes.length ? partState.rightNotes[0] : null;
         }
 
         const inputTop = centerRect ? (centerRect.top + centerRect.bottom) / 2 : midY;
@@ -2442,6 +2655,7 @@
           scrollY += shift;
           targetScrollY = scrollY;
           trackEl.style.transform = `translate3d(0, ${-scrollY.toFixed(2)}px, 0)`;
+          lastRenderedScrollY = scrollY;
           const r2 = centerRec.el.getBoundingClientRect();
           inlineComposer.style.top = `${((r2.top + r2.bottom) / 2).toFixed(1)}px`;
         } else {
@@ -2462,6 +2676,7 @@
         for (let i = 0; i < rowRecords.length; i++) {
           const rec = rowRecords[i];
           rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 0, 0)`;
+          rec.renderedX = rec.curX;
         }
         for (let i = 0; i < partState.leftNotes.length; i++) {
           partState.leftNotes[i].style.transform = '';
@@ -2470,7 +2685,9 @@
           partState.rightNotes[i].style.transform = '';
         }
 
-        setTimeout(() => {
+        clearTimeout(closeComposerTimer);
+        closeComposerTimer = setTimeout(() => {
+          closeComposerTimer = null;
           if (composing) return;
           for (let i = 0; i < rowRecords.length; i++) {
             rowRecords[i].el.classList.remove('parting-row');
@@ -2558,16 +2775,19 @@
             // Glide the split left/right halves inward to hug the new note tightly
             // and close the parted rows above/below back to 0px
             const vw = window.innerWidth;
+            refreshPartAnchorsIfResized(vw);
+            const { noteGap } = getComposerMetrics(vw);
             inlineMirror.textContent = displayStr;
-            const tightWidth = Math.min(vw * 0.86, Math.max(40, inlineMirror.getBoundingClientRect().width + 24));
+            const displayWidth = inlineMirror.getBoundingClientRect().width;
+            const tightWidth = displayWidth + noteGap * 2;
             const halfTight = tightWidth / 2;
             const hugLeftEdge = vw / 2 - halfTight;
             const hugRightEdge = vw / 2 + halfTight;
-            const hugPushLeft = partState.leftNotes.length
-              ? Math.max(0, partState.leftMaxRight - hugLeftEdge)
+            const hugLeftDelta = partState.leftNotes.length
+              ? hugLeftEdge - partState.leftMaxRight
               : 0;
-            const hugPushRight = partState.rightNotes.length
-              ? Math.max(0, hugRightEdge - partState.rightMinLeft)
+            const hugRightDelta = partState.rightNotes.length
+              ? hugRightEdge - partState.rightMinLeft
               : 0;
 
             requestAnimationFrame(() => {
@@ -2576,10 +2796,10 @@
                 rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 0, 0)`;
               }
               for (let i = 0; i < partState.leftNotes.length; i++) {
-                partState.leftNotes[i].style.transform = `translate3d(${(-hugPushLeft).toFixed(1)}px, 0, 0)`;
+                partState.leftNotes[i].style.transform = `translate3d(${hugLeftDelta.toFixed(1)}px, 0, 0)`;
               }
               for (let i = 0; i < partState.rightNotes.length; i++) {
-                partState.rightNotes[i].style.transform = `translate3d(${hugPushRight.toFixed(1)}px, 0, 0)`;
+                partState.rightNotes[i].style.transform = `translate3d(${hugRightDelta.toFixed(1)}px, 0, 0)`;
               }
             });
 
@@ -2655,7 +2875,9 @@
                 for (let i = 0; i < rowRecords.length; i++) {
                   rowRecords[i].el.classList.remove('parting-row');
                   rowRecords[i].el.style.transform = `translate3d(${rowRecords[i].curX.toFixed(2)}px, 0, 0)`;
+                  rowRecords[i].renderedX = rowRecords[i].curX;
                 }
+                cacheRowWordMetrics(centerRec);
 
                 addedNoteEl = noteEl;
               } else {
