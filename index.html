@@ -290,6 +290,7 @@
       letter-spacing: 0.12em;
       text-transform: uppercase;
       color: var(--ui-muted);
+      max-width: calc(100vw - 170px);
       pointer-events: none;
       opacity: 0;
       transform: translateY(4px);
@@ -301,68 +302,109 @@
     }
 
     /* =========================================================================
-       4. BARE '+' BUTTON & IN-WALL PARTING INLINE COMPOSER
+       4. '+ ADD A VOW' PILL & IN-WALL PARTING INLINE COMPOSER
        ========================================================================= */
     #btn-add {
       position: fixed;
       bottom: 16px;
       right: 16px;
       z-index: 60;
-      width: 44px;
       height: 44px;
-      border-radius: 10px;
-      border: 1px solid var(--ui-border);
+      min-width: 44px;
+      padding: 0 16px 0 13px;
+      border-radius: 999px;
+      border: 1px solid var(--ink-focus);
+      background: var(--ink-focus);
+      color: var(--bg);
+      box-shadow: 0 4px 20px var(--glow);
+      font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), padding 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, box-shadow 0.4s ease, opacity 0.2s ease;
+    }
+    #btn-add .add-plus {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 22px;
+      font-weight: 500;
+      line-height: 1;
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #btn-add .add-label {
+      display: inline-block;
+      overflow: hidden;
+      max-width: 110px;
+      margin-left: 7px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      line-height: 1;
+      opacity: 1;
+      transition: max-width 0.24s cubic-bezier(0.22, 1, 0.36, 1), margin-left 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+    }
+    #btn-add:hover { opacity: 0.92; }
+    #btn-add:active { transform: scale(0.95); }
+    #btn-add.composing {
+      padding: 0;
+      border-color: var(--ui-border);
       background: var(--ui-bg);
       color: var(--ui-ink);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
+      box-shadow: none;
+    }
+    #btn-add.composing:hover {
+      opacity: 1;
+      border-color: var(--ui-ink);
+    }
+    #btn-add.composing .add-plus {
+      transform: rotate(45deg);
       font-size: 24px;
       font-weight: 400;
-      line-height: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.4s ease;
     }
-    #btn-add:hover { border-color: var(--ui-ink); }
-    #btn-add:active { transform: scale(0.9); }
-    #btn-add.composing { transform: rotate(45deg); }
-    #btn-add.composing:active { transform: rotate(45deg) scale(0.9); }
-    #btn-add.first-visit-glow {
-      border-color: var(--ui-ink);
+    #btn-add.composing .add-label {
+      max-width: 0;
+      margin-left: 0;
+      opacity: 0;
+    }
+    #btn-add.first-visit-glow:not(.composing) {
       animation: addGlowPulse 2.1s ease-in-out infinite;
     }
     @keyframes addGlowPulse {
       0%, 100% {
-        box-shadow: 0 0 10px var(--glow), 0 0 22px var(--glow);
+        box-shadow: 0 4px 16px var(--glow), 0 0 24px var(--glow);
       }
       50% {
-        box-shadow: 0 0 18px var(--glow), 0 0 38px var(--glow), 0 0 4px var(--ui-ink);
+        box-shadow: 0 4px 22px var(--glow), 0 0 40px var(--glow);
       }
     }
 
     #btn-submit {
       position: fixed;
       bottom: 16px;
-      right: 78px;
+      right: 72px;
       z-index: 60;
       width: 44px;
       height: 44px;
-      border-radius: 10px;
-      border: 1px solid var(--ui-ink);
-      background: var(--ui-bg);
-      color: var(--ui-ink);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
+      border-radius: 999px;
+      border: 1px solid var(--ink-focus);
+      background: var(--ink-focus);
+      color: var(--bg);
       font-size: 20px;
-      font-weight: 600;
+      font-weight: 700;
       line-height: 1;
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      box-shadow: 0 0 14px var(--glow);
+      box-shadow: 0 4px 18px var(--glow);
       opacity: 0;
       pointer-events: none;
       transform: scale(0.84);
@@ -407,6 +449,10 @@
     #inline-composer.open {
       opacity: 1;
       pointer-events: auto;
+    }
+    #inline-composer::placeholder {
+      color: var(--ui-muted);
+      opacity: 0.72;
     }
 
     #inline-mirror {
@@ -721,6 +767,30 @@
       text-align: center;
       color: var(--ui-ink);
     }
+
+    .about-actions {
+      display: flex;
+      padding-top: 6px;
+    }
+
+    .about-cta {
+      width: 100%;
+      padding: 11px 16px;
+      border-radius: 999px;
+      border: 1px solid var(--ink-focus);
+      background: var(--ink-focus);
+      color: var(--bg);
+      font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 0 4px 18px var(--glow);
+      transition: transform 0.16s ease, opacity 0.16s ease;
+    }
+    .about-cta:hover { opacity: 0.92; }
+    .about-cta:active { transform: scale(0.98); }
   </style>
 </head>
 <body class="font-sans">
@@ -745,13 +815,13 @@
   <!-- Subtle Ephemeral Whisper (Theme / Effect / Censor only; never font) -->
   <div id="whisper" aria-live="polite"></div>
 
-  <!-- Bare '+' Button (Click/Tap ONLY opens in-wall parting composer; morphs to '×') -->
+  <!-- Primary '+ Add a vow' Pill (Opens in-wall parting composer; collapses to '×') -->
   <button id="btn-submit" type="button" aria-label="Post vow" title="Post vow">✓</button>
-  <button id="btn-add" type="button" aria-label="Add note" title="Add note">+</button>
+  <button id="btn-add" type="button" aria-label="Add a vow" title="Add a vow"><span class="add-plus" aria-hidden="true">+</span><span class="add-label">add a vow</span></button>
 
-  <!-- In-Wall Parting Inline Composer (Transparent, Borderless, No Placeholder) -->
+  <!-- In-Wall Parting Inline Composer (Transparent, Borderless, Subtle Placeholder) -->
   <form id="composer-form" action="javascript:void(0)" novalidate>
-    <input id="inline-composer" type="text" maxlength="120" autocomplete="off" spellcheck="false" enterkeyhint="send" aria-label="Type a new 2027 note" />
+    <input id="inline-composer" type="text" maxlength="120" autocomplete="off" spellcheck="false" enterkeyhint="send" placeholder="your 2027 vow..." aria-label="Type a new 2027 vow" />
     <button type="submit" class="sr-only" tabindex="-1">Post</button>
   </form>
   <span id="inline-mirror" aria-hidden="true"></span>
@@ -771,6 +841,9 @@
           <div class="about-row"><span class="about-key">+</span><span>Part the wall and add your vow for 2027.</span></div>
           <div class="about-row"><span class="about-key">Click</span><span>Tap a vow you made to check in and keep it glowing for 24 hours.</span></div>
           <div class="about-row"><span class="about-key">Top right</span><span>Switch palettes, scroll motion, and fonts anytime.</span></div>
+        </div>
+        <div class="about-actions">
+          <button id="about-add" class="about-cta" type="button">+ Add your vow</button>
         </div>
       </div>
     </div>
@@ -1629,6 +1702,7 @@
       const btnAbout = document.getElementById('btn-about');
       const aboutBackdrop = document.getElementById('about-backdrop');
       const aboutClose = document.getElementById('about-close');
+      const aboutAdd = document.getElementById('about-add');
 
       function dismissAddGlow() {
         if (btnAdd && btnAdd.classList.contains('first-visit-glow')) {
@@ -2560,8 +2634,10 @@
         refreshPartAnchorsIfResized(vw);
         const { sidePad, minGap, maxGap } = getComposerMetrics(vw);
         const val = inlineComposer.value;
-        inlineMirror.textContent = val || '';
-        const measured = val ? inlineMirror.getBoundingClientRect().width : 0;
+        const placeholderText = !val ? (inlineComposer.getAttribute('placeholder') || '') : '';
+        const measureStr = val || placeholderText;
+        inlineMirror.textContent = measureStr;
+        const measured = measureStr ? inlineMirror.getBoundingClientRect().width : 0;
         const gapWidth = Math.min(maxGap, Math.max(minGap, Math.ceil(measured) + sidePad * 2 + 8));
 
         inlineComposer.style.width = `${Math.round(gapWidth)}px`;
@@ -2636,7 +2712,11 @@
         }
 
         composing = true;
-        if (btnAdd) btnAdd.classList.add('composing');
+        if (btnAdd) {
+          btnAdd.classList.add('composing');
+          btnAdd.setAttribute('aria-label', 'Close composer');
+          btnAdd.setAttribute('title', 'Close');
+        }
 
         const vw = window.innerWidth;
         const vh = window.innerHeight;
@@ -2803,6 +2883,8 @@
         if (btnAdd) {
           btnAdd.classList.remove('composing');
           btnAdd.style.bottom = '';
+          btnAdd.setAttribute('aria-label', 'Add a vow');
+          btnAdd.setAttribute('title', 'Add a vow');
         }
         if (btnSubmit) {
           btnSubmit.classList.remove('visible');
@@ -2848,7 +2930,6 @@
       }
 
       if (btnAdd) {
-        btnAdd.addEventListener('mouseenter', dismissAddGlow);
         btnAdd.addEventListener('click', () => {
           dismissAddGlow();
           playClickPress();
@@ -2893,6 +2974,8 @@
         if (btnAdd) {
           btnAdd.classList.remove('composing');
           btnAdd.style.bottom = '';
+          btnAdd.setAttribute('aria-label', 'Add a vow');
+          btnAdd.setAttribute('title', 'Add a vow');
         }
         if (btnSubmit) {
           btnSubmit.classList.remove('visible');
@@ -3461,6 +3544,14 @@
       if (aboutBackdrop) {
         aboutBackdrop.addEventListener('click', e => {
           if (e.target === aboutBackdrop) closeAbout(false);
+        });
+      }
+      if (aboutAdd) {
+        aboutAdd.addEventListener('click', () => {
+          dismissAddGlow();
+          playClickPress();
+          closeAbout(true);
+          openComposer();
         });
       }
 
