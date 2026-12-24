@@ -342,6 +342,45 @@
       }
     }
 
+    #btn-submit {
+      position: fixed;
+      bottom: 16px;
+      right: 78px;
+      z-index: 60;
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      border: 1px solid var(--ui-ink);
+      background: var(--ui-bg);
+      color: var(--ui-ink);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 0 14px var(--glow);
+      opacity: 0;
+      pointer-events: none;
+      transform: scale(0.84);
+      transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+    }
+    #btn-submit.visible {
+      opacity: 1;
+      pointer-events: auto;
+      transform: scale(1);
+    }
+    #btn-submit:active {
+      transform: scale(0.9);
+    }
+
+    #composer-form {
+      display: contents;
+    }
+
     #inline-composer {
       position: fixed;
       left: 50%;
@@ -707,10 +746,14 @@
   <div id="whisper" aria-live="polite"></div>
 
   <!-- Bare '+' Button (Click/Tap ONLY opens in-wall parting composer; morphs to '×') -->
-  <button id="btn-add" aria-label="Add note" title="Add note">+</button>
+  <button id="btn-submit" type="button" aria-label="Post vow" title="Post vow">✓</button>
+  <button id="btn-add" type="button" aria-label="Add note" title="Add note">+</button>
 
   <!-- In-Wall Parting Inline Composer (Transparent, Borderless, No Placeholder) -->
-  <input id="inline-composer" type="text" maxlength="120" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Type a new 2027 note" />
+  <form id="composer-form" action="javascript:void(0)" novalidate>
+    <input id="inline-composer" type="text" maxlength="120" autocomplete="off" spellcheck="false" enterkeyhint="send" aria-label="Type a new 2027 note" />
+    <button type="submit" class="sr-only" tabindex="-1">Post</button>
+  </form>
   <span id="inline-mirror" aria-hidden="true"></span>
   <div id="stamp-preview" aria-hidden="true"></div>
 
@@ -781,6 +824,10 @@
             if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
               return parsed.origin;
             }
+          }
+          const host = window.location.hostname;
+          if (host === '2027.watch' || host === 'www.2027.watch') {
+            return '';
           }
         } catch (e) {}
         return DEFAULT_API_BASE;
@@ -1559,6 +1606,8 @@
       const btnFx = document.getElementById('btn-fx');
       const btnFont = document.getElementById('btn-font');
       const btnAdd = document.getElementById('btn-add');
+      const btnSubmit = document.getElementById('btn-submit');
+      const composerForm = document.getElementById('composer-form');
       const whisperEl = document.getElementById('whisper');
       const inlineComposer = document.getElementById('inline-composer');
       const inlineMirror = document.getElementById('inline-mirror');
@@ -1589,14 +1638,14 @@
       }
 
       let whisperTimer = null;
-      function showWhisper(msg) {
+      function showWhisper(msg, durationMs) {
         if (!whisperEl) return;
         whisperEl.textContent = msg;
         whisperEl.classList.add('show');
         clearTimeout(whisperTimer);
         whisperTimer = setTimeout(() => {
           whisperEl.classList.remove('show');
-        }, 1400);
+        }, typeof durationMs === 'number' && durationMs > 0 ? durationMs : 1400);
       }
 
       function popButton(btn) {
@@ -2176,6 +2225,10 @@
               trackEl.style.transform = `translate3d(0, ${-scrollY.toFixed(2)}px, 0)`;
             }
 
+            if (pendingWallRebuild && !isOverlayOpen() && activeMode !== 'hover' && Math.abs(scrollVel) < 2) {
+              flushPendingWallRebuild();
+            }
+
             // 2. Always-on Mechanical Dial detent every 22px
             const absDy = Math.abs(dy);
             if (absDy > 0.05) {
@@ -2626,6 +2679,7 @@
         inlineComposer.style.top = `${inputTop.toFixed(1)}px`;
         inlineComposer.value = '';
         inlineComposer.classList.add('open');
+        syncSubmitButton();
         updatePartGap();
         try {
           inlineComposer.focus({ preventScroll: true });
@@ -2639,6 +2693,12 @@
         });
       }
 
+      function syncSubmitButton() {
+        if (!btnSubmit) return;
+        const hasText = Boolean(composing && inlineComposer && inlineComposer.value.trim().length > 0);
+        btnSubmit.classList.toggle('visible', hasText);
+      }
+
       function recenterComposerForKeyboard() {
         if (!composing || partState.centerRowIdx < 0 || !inlineComposer || !trackEl) return;
         const centerRec = rowRecords[partState.centerRowIdx];
@@ -2646,6 +2706,10 @@
         const vv = window.visualViewport;
         const visibleH = vv ? vv.height : window.innerHeight;
         const offsetTop = vv ? vv.offsetTop : 0;
+        const kbBottom = vv ? Math.max(0, window.innerHeight - (vv.offsetTop + vv.height)) : 0;
+        const btnBottom = kbBottom > 0 ? `${Math.round(16 + kbBottom)}px` : '';
+        if (btnAdd) btnAdd.style.bottom = btnBottom;
+        if (btnSubmit) btnSubmit.style.bottom = btnBottom;
         const r = centerRec.el.getBoundingClientRect();
         const currentMid = (r.top + r.bottom) / 2;
         const desiredMid = offsetTop + visibleH * 0.48;
@@ -2666,7 +2730,14 @@
       function closeComposer(skipResume) {
         if (!composing) return;
         composing = false;
-        if (btnAdd) btnAdd.classList.remove('composing');
+        if (btnAdd) {
+          btnAdd.classList.remove('composing');
+          btnAdd.style.bottom = '';
+        }
+        if (btnSubmit) {
+          btnSubmit.classList.remove('visible');
+          btnSubmit.style.bottom = '';
+        }
         if (inlineComposer) {
           inlineComposer.classList.remove('open');
           inlineComposer.blur();
@@ -2718,14 +2789,277 @@
 
       window.addEventListener('pointerdown', e => {
         if (!composing) return;
-        if (e.target === inlineComposer || e.target.closest('#btn-add, #controls')) return;
+        if (e.target === inlineComposer || e.target.closest('#btn-add, #btn-submit, #controls')) return;
         closeComposer(false);
       });
+
+      function submitComposer() {
+        if (!composing || stamping || !inlineComposer) return;
+        const raw = inlineComposer.value.trim();
+        if (!raw) { closeComposer(false); return; }
+        const { text, censored } = censorText(raw);
+        if (!text) { closeComposer(false); return; }
+
+        // Start shared-wall write immediately in parallel with the 920ms stamp animation
+        // Retry once after 1.5s on transient network failure (status === 0)
+        const postNoteOnce = () => apiRequest('/api/notes', {
+          method: 'POST',
+          body: { text }
+        });
+        const notePromise = postNoteOnce().then(res => {
+          if (res && res.status === 0) {
+            return new Promise(resolve => {
+              setTimeout(() => {
+                postNoteOnce().then(resolve).catch(() => resolve(res));
+              }, 1500);
+            });
+          }
+          return res;
+        });
+
+        // Begin choreographed "adding it to the wall" lock-in animation (~920ms)
+        composing = false;
+        stamping = true;
+        if (btnAdd) {
+          btnAdd.classList.remove('composing');
+          btnAdd.style.bottom = '';
+        }
+        if (btnSubmit) {
+          btnSubmit.classList.remove('visible');
+          btnSubmit.style.bottom = '';
+        }
+        inlineComposer.classList.remove('open');
+        inlineComposer.blur();
+        playLockInSound();
+
+        const theme = THEMES[state.themeIdx] || THEMES[0];
+        const fontId = (FONTS[state.fontIdx] || FONTS[0]).id;
+        const displayStr = transformForFont(text, fontId);
+
+        if (stampPreview) {
+          stampPreview.innerHTML = '';
+          stampPreview.style.top = inlineComposer.style.top;
+          stampPreview.style.color = fontId === 'emoji' ? '' : theme.checkedFocus;
+          const tokens = displayStr.split(' ');
+          tokens.forEach((tok, idx) => {
+            const sp = document.createElement('span');
+            sp.className = 'stamp-word';
+            sp.textContent = idx < tokens.length - 1 ? tok + ' ' : tok;
+            sp.style.setProperty('--stamp-delay', `${idx * 30}ms`);
+            stampPreview.appendChild(sp);
+          });
+          stampPreview.classList.add('active');
+        }
+
+        // Glide the split left/right halves inward to hug the new note tightly
+        // and close the parted rows above/below back to 0px
+        const vw = window.innerWidth;
+        refreshPartAnchorsIfResized(vw);
+        const { noteGap } = getComposerMetrics(vw);
+        inlineMirror.textContent = displayStr;
+        const displayWidth = inlineMirror.getBoundingClientRect().width;
+        const tightWidth = displayWidth + noteGap * 2;
+        const halfTight = tightWidth / 2;
+        const hugLeftEdge = vw / 2 - halfTight;
+        const hugRightEdge = vw / 2 + halfTight;
+        const hugLeftDelta = partState.leftNotes.length
+          ? hugLeftEdge - partState.leftMaxRight
+          : 0;
+        const hugRightDelta = partState.rightNotes.length
+          ? hugRightEdge - partState.rightMinLeft
+          : 0;
+
+        requestAnimationFrame(() => {
+          for (let i = 0; i < rowRecords.length; i++) {
+            const rec = rowRecords[i];
+            rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 0, 0)`;
+          }
+          for (let i = 0; i < partState.leftNotes.length; i++) {
+            partState.leftNotes[i].style.transform = `translate3d(${hugLeftDelta.toFixed(1)}px, 0, 0)`;
+          }
+          for (let i = 0; i < partState.rightNotes.length; i++) {
+            partState.rightNotes[i].style.transform = `translate3d(${hugRightDelta.toFixed(1)}px, 0, 0)`;
+          }
+        });
+
+        setTimeout(() => {
+          const now = Date.now();
+          const alreadyExists = state.notes.includes(text);
+          const ownsExisting = alreadyExists && canCheckInNote(text);
+          if (!alreadyExists) {
+            state.notes.unshift(text);
+            state.noteItems.unshift({ id: null, text, canCheckIn: true });
+          }
+          if (!alreadyExists || ownsExisting) {
+            state.checkIns[text] = now;
+            localPendingCheckIns[text] = now;
+          }
+          saveState();
+
+          // Gracefully insert the new note right into the parted center row
+          // and compensate row X so neighboring notes NEVER jump or teleport
+          const centerRec = rowRecords[partState.centerRowIdx];
+          let addedNoteEl = null;
+
+          if (centerRec && centerRec.el) {
+            // 1. Capture the exact on-screen position of an anchor neighbor before insertion
+            const anchorEl = partState.insertBeforeNote || partState.leftNotes[partState.leftNotes.length - 1] || null;
+            const beforeAnchorLeft = anchorEl ? anchorEl.getBoundingClientRect().left : null;
+
+            // 2. Build the new note element
+            const noteEl = document.createElement('span');
+            noteEl.className = 'note focused';
+            noteEl.dataset.rawText = text;
+            noteEl._rowRec = centerRec;
+
+            const tokens = displayStr.split(' ');
+            for (let w = 0; w < tokens.length; w++) {
+              const wordSpan = document.createElement('span');
+              wordSpan.className = 'w';
+              wordSpan.textContent = w < tokens.length - 1 ? tokens[w] + ' ' : tokens[w];
+              noteEl.appendChild(wordSpan);
+              centerRec.words.push(wordSpan);
+            }
+
+            // 3. Insert into the center row DOM
+            if (partState.insertBeforeNote && partState.insertBeforeNote.parentNode === centerRec.el) {
+              centerRec.el.insertBefore(noteEl, partState.insertBeforeNote);
+              const idx = centerRec.notes.indexOf(partState.insertBeforeNote);
+              if (idx !== -1) centerRec.notes.splice(idx, 0, noteEl);
+              else centerRec.notes.push(noteEl);
+            } else {
+              centerRec.el.appendChild(noteEl);
+              centerRec.notes.push(noteEl);
+            }
+
+            // 4. Clear temporary split transforms immediately (with transition disabled for 1 frame)
+            for (let i = 0; i < partState.leftNotes.length; i++) {
+              partState.leftNotes[i].classList.remove('part-split');
+              partState.leftNotes[i].style.transform = '';
+            }
+            for (let i = 0; i < partState.rightNotes.length; i++) {
+              partState.rightNotes[i].classList.remove('part-split');
+              partState.rightNotes[i].style.transform = '';
+            }
+
+            // 5. Measure how far the anchor shifted after insertion & compensate row X instantly
+            //    so everything stays visually locked in place with zero jump
+            if (anchorEl && beforeAnchorLeft !== null) {
+              const afterAnchorLeft = anchorEl.getBoundingClientRect().left;
+              const shift = beforeAnchorLeft - afterAnchorLeft;
+              centerRec.curX += shift;
+              centerRec.targetX = centerRec.curX;
+            }
+
+            for (let i = 0; i < rowRecords.length; i++) {
+              rowRecords[i].el.classList.remove('parting-row');
+              rowRecords[i].el.style.transform = `translate3d(${rowRecords[i].curX.toFixed(2)}px, 0, 0)`;
+              rowRecords[i].renderedX = rowRecords[i].curX;
+            }
+            cacheRowWordMetrics(centerRec);
+
+            addedNoteEl = noteEl;
+          } else {
+            buildWall();
+          }
+
+          if (stampPreview) {
+            stampPreview.classList.remove('active');
+            stampPreview.innerHTML = '';
+          }
+          stamping = false;
+          lastViewportW = window.innerWidth;
+          lastViewportH = window.innerHeight;
+
+          playWallSettleSound();
+
+          if (addedNoteEl) {
+            focusNote(addedNoteEl, 'click');
+            triggerClickVisual(addedNoteEl);
+          }
+          if (censored) showWhisper('censored & added');
+
+          notePromise.then(res => {
+            if (res && (res.status === 200 || res.status === 201) && res.data && res.data.note) {
+              const serverNote = res.data.note;
+              const existingItem = state.noteItems.find(item => item.text === text || item.text === serverNote.text);
+              if (existingItem) {
+                existingItem.id = serverNote.id;
+                existingItem.text = serverNote.text;
+                existingItem.canCheckIn = Boolean(serverNote.canCheckIn);
+              } else {
+                state.noteItems.unshift({
+                  id: serverNote.id,
+                  text: serverNote.text,
+                  canCheckIn: Boolean(serverNote.canCheckIn)
+                });
+              }
+              if (!state.notes.includes(serverNote.text)) {
+                const idx = state.notes.indexOf(text);
+                if (idx !== -1) state.notes[idx] = serverNote.text;
+                else state.notes.unshift(serverNote.text);
+              }
+              if (res.data.existed && !serverNote.canCheckIn) {
+                delete localPendingCheckIns[text];
+                delete localPendingCheckIns[serverNote.text];
+                if (serverNote.lastCheckedInAt) {
+                  state.checkIns[serverNote.text] = serverNote.lastCheckedInAt;
+                } else {
+                  delete state.checkIns[serverNote.text];
+                }
+                applyCheckInColors();
+              } else if (serverNote.lastCheckedInAt) {
+                state.checkIns[serverNote.text] = serverNote.lastCheckedInAt;
+                localPendingCheckIns[serverNote.text] = Date.now();
+              }
+              saveState();
+              if (res.data.censored && !censored) showWhisper('censored & added');
+            } else if (res && res.status === 429) {
+              showWhisper('rate limited · saved locally', 3200);
+            } else if (res && res.status === 409) {
+              showWhisper('wall full · saved locally', 3200);
+            } else {
+              showWhisper('offline · saved locally', 3200);
+            }
+          }).catch(() => {
+            showWhisper('offline · saved locally', 3200);
+          });
+        }, 920);
+      }
+
+      if (btnSubmit) {
+        btnSubmit.addEventListener('pointerdown', e => {
+          e.preventDefault();
+        });
+        btnSubmit.addEventListener('click', () => {
+          submitComposer();
+        });
+      }
+
+      if (composerForm) {
+        composerForm.addEventListener('submit', e => {
+          e.preventDefault();
+          submitComposer();
+        });
+      }
 
       if (inlineComposer) {
         inlineComposer.addEventListener('input', () => {
           playKeyTick();
           updatePartGap();
+          syncSubmitButton();
+        });
+
+        inlineComposer.addEventListener('compositionend', () => {
+          updatePartGap();
+          syncSubmitButton();
+        });
+
+        inlineComposer.addEventListener('beforeinput', e => {
+          if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
+            e.preventDefault();
+            submitComposer();
+          }
         });
 
         inlineComposer.addEventListener('keydown', e => {
@@ -2734,218 +3068,7 @@
             closeComposer(false);
           } else if (e.key === 'Enter' || e.keyCode === 13) {
             e.preventDefault();
-            const raw = inlineComposer.value.trim();
-            if (!raw) { closeComposer(false); return; }
-            const { text, censored } = censorText(raw);
-            if (!text) { closeComposer(false); return; }
-
-            // Start shared-wall write immediately in parallel with the 920ms stamp animation
-            const notePromise = apiRequest('/api/notes', {
-              method: 'POST',
-              body: { text }
-            });
-
-            // Begin choreographed "adding it to the wall" lock-in animation (~920ms)
-            composing = false;
-            stamping = true;
-            if (btnAdd) btnAdd.classList.remove('composing');
-            inlineComposer.classList.remove('open');
-            inlineComposer.blur();
-            playLockInSound();
-
-            const theme = THEMES[state.themeIdx] || THEMES[0];
-            const fontId = (FONTS[state.fontIdx] || FONTS[0]).id;
-            const displayStr = transformForFont(text, fontId);
-
-            if (stampPreview) {
-              stampPreview.innerHTML = '';
-              stampPreview.style.top = inlineComposer.style.top;
-              stampPreview.style.color = fontId === 'emoji' ? '' : theme.checkedFocus;
-              const tokens = displayStr.split(' ');
-              tokens.forEach((tok, idx) => {
-                const sp = document.createElement('span');
-                sp.className = 'stamp-word';
-                sp.textContent = idx < tokens.length - 1 ? tok + ' ' : tok;
-                sp.style.setProperty('--stamp-delay', `${idx * 30}ms`);
-                stampPreview.appendChild(sp);
-              });
-              stampPreview.classList.add('active');
-            }
-
-            // Glide the split left/right halves inward to hug the new note tightly
-            // and close the parted rows above/below back to 0px
-            const vw = window.innerWidth;
-            refreshPartAnchorsIfResized(vw);
-            const { noteGap } = getComposerMetrics(vw);
-            inlineMirror.textContent = displayStr;
-            const displayWidth = inlineMirror.getBoundingClientRect().width;
-            const tightWidth = displayWidth + noteGap * 2;
-            const halfTight = tightWidth / 2;
-            const hugLeftEdge = vw / 2 - halfTight;
-            const hugRightEdge = vw / 2 + halfTight;
-            const hugLeftDelta = partState.leftNotes.length
-              ? hugLeftEdge - partState.leftMaxRight
-              : 0;
-            const hugRightDelta = partState.rightNotes.length
-              ? hugRightEdge - partState.rightMinLeft
-              : 0;
-
-            requestAnimationFrame(() => {
-              for (let i = 0; i < rowRecords.length; i++) {
-                const rec = rowRecords[i];
-                rec.el.style.transform = `translate3d(${rec.curX.toFixed(2)}px, 0, 0)`;
-              }
-              for (let i = 0; i < partState.leftNotes.length; i++) {
-                partState.leftNotes[i].style.transform = `translate3d(${hugLeftDelta.toFixed(1)}px, 0, 0)`;
-              }
-              for (let i = 0; i < partState.rightNotes.length; i++) {
-                partState.rightNotes[i].style.transform = `translate3d(${hugRightDelta.toFixed(1)}px, 0, 0)`;
-              }
-            });
-
-            setTimeout(() => {
-              const now = Date.now();
-              const alreadyExists = state.notes.includes(text);
-              const ownsExisting = alreadyExists && canCheckInNote(text);
-              if (!alreadyExists) {
-                state.notes.unshift(text);
-                state.noteItems.unshift({ id: null, text, canCheckIn: true });
-              }
-              if (!alreadyExists || ownsExisting) {
-                state.checkIns[text] = now;
-                localPendingCheckIns[text] = now;
-              }
-              saveState();
-
-              // Gracefully insert the new note right into the parted center row
-              // and compensate row X so neighboring notes NEVER jump or teleport
-              const centerRec = rowRecords[partState.centerRowIdx];
-              let addedNoteEl = null;
-
-              if (centerRec && centerRec.el) {
-                // 1. Capture the exact on-screen position of an anchor neighbor before insertion
-                const anchorEl = partState.insertBeforeNote || partState.leftNotes[partState.leftNotes.length - 1] || null;
-                const beforeAnchorLeft = anchorEl ? anchorEl.getBoundingClientRect().left : null;
-
-                // 2. Build the new note element
-                const noteEl = document.createElement('span');
-                noteEl.className = 'note focused';
-                noteEl.dataset.rawText = text;
-                noteEl._rowRec = centerRec;
-
-                const tokens = displayStr.split(' ');
-                for (let w = 0; w < tokens.length; w++) {
-                  const wordSpan = document.createElement('span');
-                  wordSpan.className = 'w';
-                  wordSpan.textContent = w < tokens.length - 1 ? tokens[w] + ' ' : tokens[w];
-                  noteEl.appendChild(wordSpan);
-                  centerRec.words.push(wordSpan);
-                }
-
-                // 3. Insert into the center row DOM
-                if (partState.insertBeforeNote && partState.insertBeforeNote.parentNode === centerRec.el) {
-                  centerRec.el.insertBefore(noteEl, partState.insertBeforeNote);
-                  const idx = centerRec.notes.indexOf(partState.insertBeforeNote);
-                  if (idx !== -1) centerRec.notes.splice(idx, 0, noteEl);
-                  else centerRec.notes.push(noteEl);
-                } else {
-                  centerRec.el.appendChild(noteEl);
-                  centerRec.notes.push(noteEl);
-                }
-
-                // 4. Clear temporary split transforms immediately (with transition disabled for 1 frame)
-                for (let i = 0; i < partState.leftNotes.length; i++) {
-                  partState.leftNotes[i].classList.remove('part-split');
-                  partState.leftNotes[i].style.transform = '';
-                }
-                for (let i = 0; i < partState.rightNotes.length; i++) {
-                  partState.rightNotes[i].classList.remove('part-split');
-                  partState.rightNotes[i].style.transform = '';
-                }
-
-                // 5. Measure how far the anchor shifted after insertion & compensate row X instantly
-                //    so everything stays visually locked in place with zero jump
-                if (anchorEl && beforeAnchorLeft !== null) {
-                  const afterAnchorLeft = anchorEl.getBoundingClientRect().left;
-                  const shift = beforeAnchorLeft - afterAnchorLeft;
-                  centerRec.curX += shift;
-                  centerRec.targetX = centerRec.curX;
-                }
-
-                for (let i = 0; i < rowRecords.length; i++) {
-                  rowRecords[i].el.classList.remove('parting-row');
-                  rowRecords[i].el.style.transform = `translate3d(${rowRecords[i].curX.toFixed(2)}px, 0, 0)`;
-                  rowRecords[i].renderedX = rowRecords[i].curX;
-                }
-                cacheRowWordMetrics(centerRec);
-
-                addedNoteEl = noteEl;
-              } else {
-                buildWall();
-              }
-
-              if (stampPreview) {
-                stampPreview.classList.remove('active');
-                stampPreview.innerHTML = '';
-              }
-              stamping = false;
-              lastViewportW = window.innerWidth;
-              lastViewportH = window.innerHeight;
-
-              playWallSettleSound();
-
-              if (addedNoteEl) {
-                focusNote(addedNoteEl, 'click');
-                triggerClickVisual(addedNoteEl);
-              }
-              if (censored) showWhisper('censored & added');
-
-              notePromise.then(res => {
-                if (res && (res.status === 200 || res.status === 201) && res.data && res.data.note) {
-                  const serverNote = res.data.note;
-                  const existingItem = state.noteItems.find(item => item.text === text || item.text === serverNote.text);
-                  if (existingItem) {
-                    existingItem.id = serverNote.id;
-                    existingItem.text = serverNote.text;
-                    existingItem.canCheckIn = Boolean(serverNote.canCheckIn);
-                  } else {
-                    state.noteItems.unshift({
-                      id: serverNote.id,
-                      text: serverNote.text,
-                      canCheckIn: Boolean(serverNote.canCheckIn)
-                    });
-                  }
-                  if (!state.notes.includes(serverNote.text)) {
-                    const idx = state.notes.indexOf(text);
-                    if (idx !== -1) state.notes[idx] = serverNote.text;
-                    else state.notes.unshift(serverNote.text);
-                  }
-                  if (res.data.existed && !serverNote.canCheckIn) {
-                    delete localPendingCheckIns[text];
-                    delete localPendingCheckIns[serverNote.text];
-                    if (serverNote.lastCheckedInAt) {
-                      state.checkIns[serverNote.text] = serverNote.lastCheckedInAt;
-                    } else {
-                      delete state.checkIns[serverNote.text];
-                    }
-                    applyCheckInColors();
-                  } else if (serverNote.lastCheckedInAt) {
-                    state.checkIns[serverNote.text] = serverNote.lastCheckedInAt;
-                    localPendingCheckIns[serverNote.text] = Date.now();
-                  }
-                  saveState();
-                  if (res.data.censored && !censored) showWhisper('censored & added');
-                } else if (res && res.status === 429) {
-                  showWhisper('rate limited · saved locally');
-                } else if (res && res.status === 409) {
-                  showWhisper('wall full · saved locally');
-                } else {
-                  showWhisper('offline · saved locally');
-                }
-              }).catch(() => {
-                showWhisper('offline · saved locally');
-              });
-            }, 920);
+            submitComposer();
           }
         });
       }
