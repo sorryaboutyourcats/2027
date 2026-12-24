@@ -1659,6 +1659,66 @@
          8. WALL STATE & BUILDER (3 IDENTICAL BLOCKS, ZERO TRAILING GAPS)
          ======================================================================= */
       let rowRecords = [];
+      let wallOrder = [];
+      let wallStaggerSeed = Math.floor(Math.random() * 100);
+
+      function shuffleArray(items) {
+        const arr = items.slice();
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = arr[i];
+          arr[i] = arr[j];
+          arr[j] = tmp;
+        }
+        return arr;
+      }
+
+      function insertAtRandomIndex(arr, value) {
+        const idx = Math.floor(Math.random() * (arr.length + 1));
+        arr.splice(idx, 0, value);
+        return idx;
+      }
+
+      function syncWallOrder(notesList, opts) {
+        const source = Array.isArray(notesList) && notesList.length ? notesList : DEFAULT_NOTES;
+        const options = opts || {};
+        if (options.reshuffle || !wallOrder.length) {
+          wallOrder = shuffleArray(source);
+          wallStaggerSeed = Math.floor(Math.random() * 100);
+          return wallOrder;
+        }
+
+        const targetCounts = new Map();
+        for (let i = 0; i < source.length; i++) {
+          const t = source[i];
+          targetCounts.set(t, (targetCounts.get(t) || 0) + 1);
+        }
+
+        const nextOrder = [];
+        const keptCounts = new Map();
+        for (let i = 0; i < wallOrder.length; i++) {
+          const t = wallOrder[i];
+          const target = targetCounts.get(t) || 0;
+          const kept = keptCounts.get(t) || 0;
+          if (kept < target) {
+            nextOrder.push(t);
+            keptCounts.set(t, kept + 1);
+          }
+        }
+
+        for (let i = 0; i < source.length; i++) {
+          const t = source[i];
+          const kept = keptCounts.get(t) || 0;
+          const target = targetCounts.get(t) || 0;
+          if (kept < target) {
+            insertAtRandomIndex(nextOrder, t);
+            keptCounts.set(t, kept + 1);
+          }
+        }
+
+        wallOrder = nextOrder;
+        return wallOrder;
+      }
       let blockHeight = 1000;
       let scrollY = 0;
       let lastRenderedScrollY = NaN;
@@ -1804,6 +1864,7 @@
         rowRecords = [];
 
         const notesList = state.notes.length ? state.notes : DEFAULT_NOTES;
+        const displayNotes = syncWallOrder(notesList);
         const fontId = (FONTS[state.fontIdx] || FONTS[0]).id;
         const vw = Math.max(320, window.innerWidth);
         const vh = Math.max(480, window.innerHeight);
@@ -1815,10 +1876,10 @@
         const minSidePx = vw * 0.85;
         const rowCount = Math.max(18, Math.ceil((vh * 1.65) / (estFontPx * 1.06)));
 
-        // Deterministic row definitions for one block
+        // Randomized-order row definitions for one block (consistent across the 3 loop blocks)
         const rowDefs = [];
         let noteCursor = 0;
-        for (let r = 0; r < rowCount; r++) {
+        for (let r = 0; r < rowCount || (noteCursor < displayNotes.length && r < 200); r++) {
           const rowNotes = [];
           let accPx = 0;
           let firstPrefixPx = 0;
@@ -1830,7 +1891,7 @@
               accPx - firstPrefixPx < minSidePx) &&
             guard < 120
           ) {
-            const raw = notesList[noteCursor % notesList.length];
+            const raw = displayNotes[noteCursor % displayNotes.length];
             noteCursor++;
             rowNotes.push(raw);
             accPx += raw.length * estCharPx + estFontPx * 0.48;
@@ -1839,8 +1900,8 @@
             }
             guard++;
           }
-          // Deterministic staggered negative left offset so both edges overflow
-          const stagger = -Math.round((0.12 + ((r * 37) % 100) / 100 * 0.48) * vw);
+          // Per-load staggered negative left offset so both edges overflow
+          const stagger = -Math.round((0.12 + ((r * 37 + wallStaggerSeed) % 100) / 100 * 0.48) * vw);
           rowDefs.push({ rowNotes, baseOffset: stagger });
         }
 
@@ -2065,13 +2126,22 @@
       let lastMouseMoveTime = 0;
 
       function isMouseActivelyMoving() {
-        return (performance.now() - lastMouseMoveTime) <= 120;
+        return lastMouseMoveTime > 0 && (performance.now() - lastMouseMoveTime) <= 120;
+      }
+
+      function isActivelyHovering() {
+        return activeMode === 'hover' && lastMouseMoveTime > 0 && (performance.now() - lastMouseMoveTime) < 1500;
       }
 
       // Stable hover tracking driven strictly by real pointer movement (> 2px)
       // Horizontal row gliding will NEVER fire a false mouseleave or drop hover!
       window.addEventListener('pointermove', e => {
         if (e.pointerType !== 'mouse') return;
+        if (lastMouseX === -9999 && (e.movementX || 0) === 0 && (e.movementY || 0) === 0) {
+          lastMouseX = e.clientX;
+          lastMouseY = e.clientY;
+          return;
+        }
         const dx = e.clientX - lastMouseX;
         const dy = e.clientY - lastMouseY;
         if (Math.hypot(dx, dy) <= 2) return;
@@ -2225,7 +2295,7 @@
               trackEl.style.transform = `translate3d(0, ${-scrollY.toFixed(2)}px, 0)`;
             }
 
-            if (pendingWallRebuild && !isOverlayOpen() && activeMode !== 'hover' && Math.abs(scrollVel) < 2) {
+            if (pendingWallRebuild && !isOverlayOpen() && !isActivelyHovering() && Math.abs(scrollVel) < 2) {
               flushPendingWallRebuild();
             }
 
@@ -2889,6 +2959,9 @@
           if (!alreadyExists) {
             state.notes.unshift(text);
             state.noteItems.unshift({ id: null, text, canCheckIn: true });
+            if (!wallOrder.includes(text)) {
+              insertAtRandomIndex(wallOrder, text);
+            }
           }
           if (!alreadyExists || ownsExisting) {
             state.checkIns[text] = now;
@@ -2999,6 +3072,11 @@
                 if (idx !== -1) state.notes[idx] = serverNote.text;
                 else state.notes.unshift(serverNote.text);
               }
+              if (!wallOrder.includes(serverNote.text)) {
+                const wIdx = wallOrder.indexOf(text);
+                if (wIdx !== -1) wallOrder[wIdx] = serverNote.text;
+                else insertAtRandomIndex(wallOrder, serverNote.text);
+              }
               if (res.data.existed && !serverNote.canCheckIn) {
                 delete localPendingCheckIns[text];
                 delete localPendingCheckIns[serverNote.text];
@@ -3082,7 +3160,7 @@
 
       function flushPendingWallRebuild() {
         if (!pendingWallRebuild) return false;
-        if (isOverlayOpen() || activeMode === 'hover' || Math.abs(scrollVel) >= 5) return false;
+        if (isOverlayOpen() || isActivelyHovering() || Math.abs(scrollVel) >= 5) return false;
         pendingWallRebuild = false;
         buildWall();
         return true;
@@ -3129,6 +3207,7 @@
         state.noteItems = nextItems;
         state.notes = nextNotes;
         state.checkIns = nextCheckIns;
+        syncWallOrder(state.notes, { reshuffle: Boolean(options.reshuffle) });
         saveState();
 
         const nextSig = getNoteListSignature(state.notes);
@@ -3138,7 +3217,7 @@
           pendingWallRebuild = false;
           buildWall();
         } else if (changed) {
-          if (!isOverlayOpen() && activeMode !== 'hover' && Math.abs(scrollVel) < 5) {
+          if (!isOverlayOpen() && !isActivelyHovering() && Math.abs(scrollVel) < 5) {
             pendingWallRebuild = false;
             buildWall();
           } else {
@@ -3302,6 +3381,11 @@
               const prevText = state.notes[i];
               state.notes[i] = updated.text;
               state.noteItems[i] = { id: updated.id, text: updated.text, canCheckIn: Boolean(updated.canCheckIn) };
+              if (prevText !== updated.text) {
+                const wIdx = wallOrder.indexOf(prevText);
+                if (wIdx !== -1) wallOrder[wIdx] = updated.text;
+                else syncWallOrder(state.notes);
+              }
               if (updated.lastCheckedInAt) {
                 state.checkIns[updated.text] = updated.lastCheckedInAt;
               } else if (prevText !== updated.text) {
@@ -3335,7 +3419,7 @@
               auth: true
             });
             if (res.ok && res.data && Array.isArray(res.data.notes)) {
-              applyServerWall(res.data, { forceRebuild: true, forceRenderManager: true });
+              applyServerWall(res.data, { forceRebuild: true, forceRenderManager: true, reshuffle: Boolean(res.data.reseeded) });
               if (res.data.reseeded) showWhisper('defaults restored');
             } else {
               del.disabled = false;
@@ -3491,7 +3575,7 @@
                     body: { notes: cleaned }
                   });
                   if (res.ok && res.data && Array.isArray(res.data.notes)) {
-                    applyServerWall(res.data, { forceRebuild: true, forceRenderManager: true });
+                    applyServerWall(res.data, { forceRebuild: true, forceRenderManager: true, reshuffle: true });
                     showWhisper('imported to wall');
                   } else {
                     handleAdminMutationError(res, 'import failed');
@@ -3515,7 +3599,7 @@
             auth: true
           });
           if (res.ok && res.data && Array.isArray(res.data.notes)) {
-            applyServerWall(res.data, { forceRebuild: true, forceRenderManager: true });
+            applyServerWall(res.data, { forceRebuild: true, forceRenderManager: true, reshuffle: true });
             showWhisper('defaults restored');
           } else {
             handleAdminMutationError(res, 'reset failed');
@@ -3610,6 +3694,7 @@
         if (btnAdd && !safeGetItem(FIRST_VISIT_GLOW_KEY)) {
           btnAdd.classList.add('first-visit-glow');
         }
+        syncWallOrder(state.notes, { reshuffle: true });
         buildWall();
         syncWallFromServer();
         setInterval(applyCheckInColors, 60000);
