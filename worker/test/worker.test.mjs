@@ -197,7 +197,7 @@ function createMockD1(initialNotes = []) {
 function makeEnv(initialNotes = DEFAULT_NOTES, overrides = {}) {
   return {
     DB: createMockD1(initialNotes),
-    ALLOWED_ORIGINS: 'https://sorryaboutyourcats.github.io',
+    ALLOWED_ORIGINS: 'https://2027.watch,https://www.2027.watch,https://sorryaboutyourcats.github.io',
     ADMIN_TOKEN: 'super-secret-test-token',
     IP_SALT: 'test-salt',
     ...overrides,
@@ -249,6 +249,21 @@ describe('wall-2027 worker', () => {
 
   it('handles CORS including X-Author-Key for allowed origins, localhost, null, and rejects unlisted origins', async () => {
     const env = makeEnv(['one']);
+
+    const allowedApex = await call(env, '/api/notes', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://2027.watch' },
+    });
+    assert.equal(allowedApex.status, 204);
+    assert.equal(allowedApex.headers.get('Access-Control-Allow-Origin'), 'https://2027.watch');
+    assert.match(allowedApex.headers.get('Access-Control-Allow-Headers') || '', /X-Author-Key/);
+
+    const allowedWww = await call(env, '/api/notes', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://www.2027.watch' },
+    });
+    assert.equal(allowedWww.status, 204);
+    assert.equal(allowedWww.headers.get('Access-Control-Allow-Origin'), 'https://www.2027.watch');
 
     const allowed = await call(env, '/api/notes', {
       method: 'OPTIONS',

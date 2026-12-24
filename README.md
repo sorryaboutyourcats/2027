@@ -2,7 +2,7 @@
 
 A minimal, infinite-scrolling typographic wall for 2027 resolutions. Single-file HTML/CSS/JS frontend hosted on GitHub Pages, backed by a shared Cloudflare Worker + D1 API.
 
-- **Live site (GitHub Pages):** https://sorryaboutyourcats.github.io/2027/
+- **Live site (GitHub Pages):** https://2027.watch
 - **API (Cloudflare Worker):** https://wall-2027.sorryaboutyourcats.workers.dev
 
 ## Features
@@ -18,7 +18,7 @@ A minimal, infinite-scrolling typographic wall for 2027 resolutions. Single-file
 
 | Piece | Location | Purpose |
 | --- | --- | --- |
-| Frontend | `index.html` | Static single-file app served via GitHub Pages (`.nojekyll` disables Jekyll) |
+| Frontend | `index.html`, `CNAME` | Static single-file app served via GitHub Pages at `2027.watch` (`.nojekyll` disables Jekyll) |
 | Worker API | `worker/src/index.js` | Shared wall API (`/api/health`, `/api/wall`, `/api/notes`, `/api/checkins`, `/api/admin/*`) |
 | Worker Config | `worker/cloudflare.config.ts` | Typed `cf` CLI configuration (`DB` D1 binding, `ALLOWED_ORIGINS`, `ADMIN_TOKEN`, `IP_SALT`) |
 | D1 Schema | `worker/schema.sql` | `notes` and `rate_limits` tables for Cloudflare D1 (`wall-2027`) |

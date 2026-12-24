@@ -114,7 +114,7 @@ function getCorsHeaders(request, env) {
   const origin = request.headers.get('Origin');
   if (!origin) return headers;
 
-  const configured = String(env.ALLOWED_ORIGINS || 'https://sorryaboutyourcats.github.io')
+  const configured = String(env.ALLOWED_ORIGINS || 'https://2027.watch,https://www.2027.watch,https://sorryaboutyourcats.github.io')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
