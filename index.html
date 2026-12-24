@@ -3,9 +3,41 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>2027</title>
+  <title>2027.watch — A Shared Wall of Vows for 2027</title>
+  <meta name="description" content="A shared, infinite-scrolling typographic wall where vows and resolutions for 2027 are made. Add your vow, check in daily to keep it glowing for 24 hours, and watch the year unfold." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://2027.watch/" />
+  <meta name="theme-color" content="#0A0A0A" />
   <meta name="color-scheme" content="only dark" />
   <meta name="darkreader-lock" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192x192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://2027.watch/" />
+  <meta property="og:site_name" content="2027.watch" />
+  <meta property="og:title" content="2027.watch — A Shared Wall of Vows for 2027" />
+  <meta property="og:description" content="A shared, infinite-scrolling typographic wall where vows and resolutions for 2027 are made. Add your vow, check in daily to keep it glowing for 24 hours, and watch the year unfold." />
+  <meta property="og:image" content="https://2027.watch/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="2027.watch — a shared wall of vows for 2027" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="2027.watch — A Shared Wall of Vows for 2027" />
+  <meta name="twitter:description" content="A shared, infinite-scrolling typographic wall where vows and resolutions for 2027 are made. Add your vow, check in daily to keep it glowing for 24 hours, and watch the year unfold." />
+  <meta name="twitter:image" content="https://2027.watch/og-image.png" />
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      "name": "2027.watch",
+      "url": "https://2027.watch/",
+      "description": "A shared, infinite-scrolling typographic wall where vows and resolutions for 2027 are made."
+    }
+  </script>
   <style>
     /* =========================================================================
        1. BASE RESET & THEME TOKENS
@@ -54,6 +86,18 @@
       user-select: text;
       -webkit-user-select: text;
       touch-action: manipulation;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
     }
 
     /* Font mode modifiers */
@@ -281,12 +325,24 @@
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.4s ease;
     }
     #btn-add:hover { border-color: var(--ui-ink); }
     #btn-add:active { transform: scale(0.9); }
     #btn-add.composing { transform: rotate(45deg); }
     #btn-add.composing:active { transform: rotate(45deg) scale(0.9); }
+    #btn-add.first-visit-glow {
+      border-color: var(--ui-ink);
+      animation: addGlowPulse 2.1s ease-in-out infinite;
+    }
+    @keyframes addGlowPulse {
+      0%, 100% {
+        box-shadow: 0 0 10px var(--glow), 0 0 22px var(--glow);
+      }
+      50% {
+        box-shadow: 0 0 18px var(--glow), 0 0 38px var(--glow), 0 0 4px var(--ui-ink);
+      }
+    }
 
     #inline-composer {
       position: fixed;
@@ -540,19 +596,113 @@
       color: var(--ui-muted);
     }
     #mgr-file { display: none; }
+
+    /* =========================================================================
+       6. "WHAT THIS IS" MODAL OVERLAY ('?' BUTTON)
+       ========================================================================= */
+    #about-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 88;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    #about-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #about-panel {
+      width: min(520px, 100%);
+      display: flex;
+      flex-direction: column;
+      background: var(--panel-bg);
+      border: 1px solid var(--ui-border);
+      border-radius: 14px;
+      color: var(--ui-ink);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+
+    .about-body {
+      padding: 20px 22px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .about-lead {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      color: var(--ui-ink);
+    }
+
+    .about-copy {
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--ui-muted);
+    }
+
+    .about-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-top: 6px;
+      border-top: 1px solid var(--ui-border);
+    }
+
+    .about-row {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--ui-ink);
+    }
+
+    .about-key {
+      flex: 0 0 auto;
+      min-width: 78px;
+      padding: 3px 7px;
+      border: 1px solid var(--ui-border);
+      border-radius: 6px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      text-align: center;
+      color: var(--ui-ink);
+    }
   </style>
 </head>
 <body class="font-sans">
+  <header class="sr-only">
+    <h1>2027.watch — A Shared Wall of Vows for 2027</h1>
+    <p>A shared, infinite-scrolling typographic wall where vows and resolutions for 2027 are made. Add your vow with the plus button, check in daily on the vows you made to keep them glowing for 24 hours, and drift through everyone else's intentions.</p>
+  </header>
+
   <!-- Infinite Typographic Viewport -->
   <div id="viewport" aria-label="2027 resolutions wall">
     <div id="track"></div>
   </div>
 
-  <!-- Top-Right Icon-Only Controls (Theme, Scroll Effect, Font) -->
+  <!-- Top-Right Icon-Only Controls (Theme, Scroll Effect, Font, What This Is) -->
   <div id="controls">
     <button id="btn-theme" class="icon-btn" aria-label="Switch theme" title="Theme"></button>
     <button id="btn-fx" class="icon-btn" aria-label="Switch scroll effect" title="Scroll effect"></button>
     <button id="btn-font" class="icon-btn" aria-label="Switch font" title="Font"></button>
+    <button id="btn-about" class="icon-btn" aria-label="What this is" title="What this is" aria-haspopup="dialog" aria-controls="about-backdrop"></button>
   </div>
 
   <!-- Subtle Ephemeral Whisper (Theme / Effect / Censor only; never font) -->
@@ -565,6 +715,25 @@
   <input id="inline-composer" type="text" maxlength="120" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Type a new 2027 note" />
   <span id="inline-mirror" aria-hidden="true"></span>
   <div id="stamp-preview" aria-hidden="true"></div>
+
+  <!-- "What This Is" Modal ('?' Button) -->
+  <div id="about-backdrop" role="dialog" aria-modal="true" aria-labelledby="about-heading">
+    <div id="about-panel">
+      <div class="mgr-head">
+        <span class="mgr-title">2027.watch · What this is</span>
+        <button id="about-close" class="mgr-btn" type="button">Close</button>
+      </div>
+      <div class="about-body">
+        <p id="about-heading" class="about-lead">A living wall where vows for 2027 are made.</p>
+        <p class="about-copy">Leave a promise, resolution, or quiet intention for the year ahead. Every vow joins the shared wall for anyone to drift through.</p>
+        <div class="about-list">
+          <div class="about-row"><span class="about-key">+</span><span>Part the wall and add your vow for 2027.</span></div>
+          <div class="about-row"><span class="about-key">Click</span><span>Tap a vow you made to check in and keep it glowing for 24 hours.</span></div>
+          <div class="about-row"><span class="about-key">Top right</span><span>Switch palettes, scroll motion, and fonts anytime.</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Hidden Note Manager (Shift + E ONLY) -->
   <div id="manager-backdrop" role="dialog" aria-modal="true" aria-label="Note manager">
@@ -620,6 +789,7 @@
       })();
       const ADMIN_SESSION_KEY = 'v2027_admin_token';
       const AUTHOR_KEY_STORAGE = 'v2027_author_key';
+      const FIRST_VISIT_GLOW_KEY = 'v2027_seen_add_glow';
       const WALL_POLL_MS = 30000;
 
       const THEMES = [
@@ -750,6 +920,7 @@
       ];
 
       const THEME_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>`;
+      const ABOUT_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 0 1 4.8.9c0 1.6-2.4 2.1-2.4 3.4"/><circle cx="12" cy="17" r="0.6" fill="currentColor" stroke="none"/></svg>`;
 
       const DEFAULT_NOTES = [
         'keep mornings unhurried before the first screen',
@@ -1408,6 +1579,16 @@
       const mgrUnlock = document.getElementById('mgr-unlock');
       const mgrLock = document.getElementById('mgr-lock');
       const mgrAuthStatus = document.getElementById('mgr-auth-status');
+      const btnAbout = document.getElementById('btn-about');
+      const aboutBackdrop = document.getElementById('about-backdrop');
+      const aboutClose = document.getElementById('about-close');
+
+      function dismissAddGlow() {
+        if (btnAdd && btnAdd.classList.contains('first-visit-glow')) {
+          btnAdd.classList.remove('first-visit-glow');
+          safeSetItem(FIRST_VISIT_GLOW_KEY, '1');
+        }
+      }
 
       let whisperTimer = null;
       function showWhisper(msg) {
@@ -1502,6 +1683,8 @@
         root.colorScheme = scheme;
         const schemeMeta = document.querySelector('meta[name="color-scheme"]');
         if (schemeMeta) schemeMeta.setAttribute('content', scheme);
+        const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+        if (themeColorMeta) themeColorMeta.setAttribute('content', t.bg);
         root.setProperty('--bg', t.bg);
         root.setProperty('--ink-focus', t.inkFocus);
         root.setProperty('--ink-dim', t.inkDim);
@@ -1517,6 +1700,7 @@
         activeCheckedFocusRgb = hexToRgb(t.checkedFocus);
         activeGradRgb = t.grad.map(hexToRgb);
         if (btnTheme) btnTheme.innerHTML = THEME_ICON;
+        if (btnAbout) btnAbout.innerHTML = ABOUT_ICON;
         applyCheckInColors();
       }
 
@@ -1762,7 +1946,9 @@
       let stamping = false;
 
       function isOverlayOpen() {
-        return composing || stamping || (managerBackdrop && managerBackdrop.classList.contains('open'));
+        return composing || stamping ||
+          (managerBackdrop && managerBackdrop.classList.contains('open')) ||
+          (aboutBackdrop && aboutBackdrop.classList.contains('open'));
       }
 
       let lastMouseX = -9999;
@@ -2141,6 +2327,7 @@
 
       function openComposer() {
         if (composing || !rowRecords.length || !inlineComposer) return;
+        closeAbout(true);
         closeManager();
         clearFocus();
 
@@ -2303,7 +2490,9 @@
       }
 
       if (btnAdd) {
+        btnAdd.addEventListener('mouseenter', dismissAddGlow);
         btnAdd.addEventListener('click', () => {
+          dismissAddGlow();
           playClickPress();
           if (composing) closeComposer(false);
           else openComposer();
@@ -2815,8 +3004,40 @@
         }
       }
 
+      function openAbout() {
+        if (!aboutBackdrop) return;
+        closeComposer(true);
+        closeManager();
+        clearFocus();
+        aboutBackdrop.classList.add('open');
+      }
+
+      function closeAbout(skipResume) {
+        if (!aboutBackdrop || !aboutBackdrop.classList.contains('open')) return;
+        aboutBackdrop.classList.remove('open');
+        if (!skipResume) {
+          if (!flushPendingWallRebuild()) scheduleRandomNext(800);
+        }
+      }
+
+      if (btnAbout) {
+        btnAbout.addEventListener('click', () => {
+          popButton(btnAbout);
+          playClickPress();
+          if (aboutBackdrop && aboutBackdrop.classList.contains('open')) closeAbout(false);
+          else openAbout();
+        });
+      }
+      if (aboutClose) aboutClose.addEventListener('click', () => closeAbout(false));
+      if (aboutBackdrop) {
+        aboutBackdrop.addEventListener('click', e => {
+          if (e.target === aboutBackdrop) closeAbout(false);
+        });
+      }
+
       function openManager() {
         if (!managerBackdrop) return;
+        closeAbout(true);
         closeComposer(true);
         clearFocus();
         updateManagerAuthUI();
@@ -2960,6 +3181,7 @@
       // Global keyboard shortcuts (Shift + E for manager, Escape to close)
       window.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
+          if (aboutBackdrop && aboutBackdrop.classList.contains('open')) closeAbout(false);
           if (managerBackdrop && managerBackdrop.classList.contains('open')) closeManager();
           if (composing) closeComposer(false);
           return;
@@ -3040,6 +3262,9 @@
         applyFxIcon();
         applyFontClass();
         updateManagerAuthUI();
+        if (btnAdd && !safeGetItem(FIRST_VISIT_GLOW_KEY)) {
+          btnAdd.classList.add('first-visit-glow');
+        }
         buildWall();
         syncWallFromServer();
         setInterval(applyCheckInColors, 60000);
